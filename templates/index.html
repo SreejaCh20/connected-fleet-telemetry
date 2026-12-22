@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>Fleet Command · Connected Fleet</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body data-page="dashboard" data-user-role="{{ current_user.role if current_user else '' }}">
+    <div class="app-shell">
+        {% set active_nav = 'dashboard' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="welcome-banner">
+                <div>
+                    <p class="eyebrow">Operations Command · {{ current_user.full_name if current_user else 'Operator' }}</p>
+                    <h1>Fleet Overview</h1>
+                    <div class="welcome-meta">
+                        <span id="dashboard-date" class="date-chip">Loading date…</span>
+                        <span class="last-updated">Fleet health dashboard · live telemetry &amp; predictive maintenance</span>
+                    </div>
+                </div>
+                <div class="status-toolbar" aria-label="Live telemetry status">
+                    <span id="live-status-badge" class="live-badge is-nodata" title="Detects whether new telemetry is arriving from simulator.py">
+                        <span class="live-dot" aria-hidden="true"></span>
+                        <span id="live-status-text">CHECKING…</span>
+                    </span>
+                    <span id="sim-indicator-pill" class="sim-indicator">Simulator: Checking</span>
+                    <span id="aws-mode-pill" class="status-pill is-cyan">LOCAL MODE</span>
+                    <span id="dashboard-updated" class="last-updated">Loading…</span>
+                    <button id="dashboard-refresh-button" class="btn btn-primary btn-sm" type="button">Refresh</button>
+                </div>
+            </header>
+
+            <div id="dashboard-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+            <!-- Asymmetric 3-Zone Command Hero -->
+            <section class="cmd-hero" aria-label="Fleet health overview">
+                <!-- Zone 1: Prominent Fleet Health Index -->
+                <div class="cmd-cell cmd-cell-index">
+                    <span class="cmd-label">Fleet Health Index</span>
+                    <div class="cmd-index-row">
+                        <div id="fleet-score-ring" class="score-ring" style="--ring-pct: 0; --ring-color: #C77D45;">
+                            <span id="fleet-avg-score" class="score-ring-value tabular">—</span>
+                        </div>
+                        <div class="cmd-index-meta">
+                            <span id="fleet-status-label" class="cmd-index-title">Awaiting data</span>
+                            <span id="fleet-summary-subtitle" class="cmd-index-sub">Evaluating live readings from active vehicles…</span>
+                        </div>
+                    </div>
+                    <div class="distribution-bar" aria-label="Live fleet health distribution">
+                        <span id="dist-healthy" class="dist-segment is-healthy" style="width: 0%;"></span>
+                        <span id="dist-warning" class="dist-segment is-warning" style="width: 0%;"></span>
+                        <span id="dist-critical" class="dist-segment is-critical" style="width: 0%;"></span>
+                        <span id="dist-unknown" class="dist-segment is-unknown" style="width: 0%;"></span>
+                    </div>
+                </div>
+
+                <!-- Zone 2: Hairline-Ruled Instrument Readout Ledger -->
+                <div class="cmd-cell cmd-cell-ledger">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                        <span class="cmd-label">Roster &amp; Condition Telemetry</span>
+                        <span class="last-updated">Avg Health: <strong id="kpi-avg-health" class="tabular" style="color:var(--accent-ivory);">—</strong></span>
+                    </div>
+
+                    <div class="cmd-ledger">
+                        <div class="cmd-stat">
+                            <span class="cmd-stat-label">Total Fleet</span>
+                            <span id="kpi-total" class="cmd-stat-num is-ivory tabular">—</span>
+                            <span class="cmd-stat-note">Registered</span>
+                        </div>
+                        <div class="cmd-stat">
+                            <span class="cmd-stat-label">Active</span>
+                            <span id="kpi-active" class="cmd-stat-num is-copper tabular">—</span>
+                            <span class="cmd-stat-note">Online</span>
+                        </div>
+                        <div class="cmd-stat">
+                            <span class="cmd-stat-label">Healthy</span>
+                            <span id="kpi-healthy" class="cmd-stat-num is-healthy tabular">—</span>
+                            <span class="cmd-stat-note">Live: <strong id="live-healthy" class="tabular">0</strong></span>
+                        </div>
+                        <div class="cmd-stat">
+                            <span class="cmd-stat-label">Warning</span>
+                            <span id="kpi-warning" class="cmd-stat-num is-warning tabular">—</span>
+                            <span class="cmd-stat-note">Live: <strong id="live-warning" class="tabular">0</strong></span>
+                        </div>
+                        <div class="cmd-stat">
+                            <span class="cmd-stat-label">Critical</span>
+                            <span id="kpi-critical" class="cmd-stat-num is-critical tabular">—</span>
+                            <span class="cmd-stat-note">Live: <strong id="live-critical" class="tabular">0</strong></span>
+                        </div>
+                    </div>
+
+                    <div class="summary-legend">
+                        <span class="legend-item"><span class="legend-dot is-unknown"></span>No telemetry: <strong id="live-unknown" class="tabular">0</strong></span>
+                        <span class="legend-item">Latest reading: <strong id="latest-telemetry-time" class="tabular" style="color:var(--accent-ivory);">—</strong></span>
+                    </div>
+                </div>
+
+                <!-- Zone 3: Alert Dispatch Summary -->
+                <div class="cmd-cell cmd-cell-dispatch">
+                    <span class="cmd-label">Open Alert Dispatch</span>
+                    <div>
+                        <span id="kpi-open-alerts" class="cmd-dispatch-num tabular">—</span>
+                        <p class="cmd-index-sub" style="margin-top:6px;">Active unresolved fault alerts (<strong id="open-alerts-count" class="tabular">0</strong> live).</p>
+                    </div>
+                    <div class="cmd-dispatch-foot">
+                        <div class="header-actions">
+                            <a class="btn btn-primary btn-sm" href="{{ url_for('alerts_page') }}">Manage Alerts</a>
+                            <a class="btn btn-secondary btn-sm" href="{{ url_for('reports_page') }}">Analytics</a>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Live Telemetry Trends -->
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow" style="margin-bottom:2px;">Real-Time Feed</p>
+                    <h2>Live telemetry trends</h2>
+                    <p class="card-subtitle">Actual SQLite sensor stream polled automatically every 3 seconds.</p>
+                </div>
+                <div class="section-heading-controls">
+                    <label class="muted" for="trend-vehicle-select" style="font-size:0.72rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;">Scope</label>
+                    <select id="trend-vehicle-select" class="trend-select" aria-label="Select vehicle for dashboard charts">
+                        <option value="">All Vehicles (Fleet Avg)</option>
+                    </select>
+                </div>
+            </div>
+
+            <section class="charts-grid-3">
+                <article class="card chart-card">
+                    <h3>Engine Temperature Trend (°C)</h3>
+                    <div id="chart-live-temp" class="chart-host"></div>
+                </article>
+                <article class="card chart-card">
+                    <h3>Battery Voltage Trend (V)</h3>
+                    <div id="chart-live-voltage" class="chart-host"></div>
+                </article>
+                <article class="card chart-card">
+                    <h3>Engine Health Trend (%)</h3>
+                    <div id="chart-live-engine" class="chart-host"></div>
+                </article>
+            </section>
+
+            <!-- Fleet Analytics Row -->
+            <section class="charts-grid-3 charts-grid-analytics" style="margin-top: 16px;">
+                <article class="card chart-card">
+                    <h3 id="title-health-donut">Fleet Health Distribution</h3>
+                    <div id="chart-health-donut" class="chart-host"></div>
+                </article>
+                <article class="card chart-card">
+                    <h3 id="title-fleet-overall">Vehicle Health Comparison</h3>
+                    <div id="chart-fleet-overall" class="chart-host"></div>
+                </article>
+                <article class="card chart-card">
+                    <h3 id="title-alert-dist">Alert Distribution</h3>
+                    <div id="chart-alert-dist" class="chart-host"></div>
+                </article>
+            </section>
+
+            <!-- Recent Alerts & Maintenance Ledger -->
+            <section id="maintenance" class="card" style="margin-top: 24px;">
+                <div class="card-heading-row">
+                    <div>
+                        <p class="eyebrow" style="margin-bottom:2px;">Maintenance Dispatch</p>
+                        <h2>Recent alerts &amp; maintenance</h2>
+                        <p class="card-subtitle">Latest maintenance alerts generated from stored telemetry.</p>
+                    </div>
+                    <a class="btn btn-secondary btn-sm" href="{{ url_for('alerts_page') }}">View All Alerts</a>
+                </div>
+                <div class="table-wrap">
+                    <table class="compact-table">
+                        <thead>
+                            <tr>
+                                <th>Vehicle</th>
+                                <th>Fault</th>
+                                <th>Severity</th>
+                                <th>Message</th>
+                                <th>Status</th>
+                                <th>Created</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dashboard-recent-alerts">
+                            <tr><td colspan="6" class="table-empty">Loading recent alerts…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Live Vehicle Monitoring Matrix -->
+            <div id="live-monitoring" class="section-heading">
+                <div>
+                    <p class="eyebrow" style="margin-bottom:2px;">Control Room</p>
+                    <h2>Live vehicle monitoring</h2>
+                    <p id="vehicle-cards-subtitle" class="card-subtitle">Loading active vehicles…</p>
+                </div>
+                {% if current_user and current_user.role in ('admin', 'fleet_manager') %}
+                <a class="btn btn-primary btn-sm" href="{{ url_for('add_vehicle_page') }}">+ Register Vehicle</a>
+                {% endif %}
+            </div>
+
+            <section id="vehicle-health-grid" class="vehicle-grid" aria-live="polite">
+                <div class="card empty-state">Loading vehicle health telemetry…</div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Persistent Recent Telemetry Modal (kept outside vehicle grid so 3s polling never closes it) -->
+    <div id="telemetry-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tm-title" hidden>
+        <div class="modal-dialog">
+            <div class="modal-header">
+                <div>
+                    <p class="eyebrow" style="margin-bottom:4px;">Historical Telemetry</p>
+                    <h2 id="tm-title" class="modal-title">Vehicle Telemetry</h2>
+                    <p id="tm-subtitle" class="card-subtitle">Latest 20 SQLite sensor readings, newest first.</p>
+                </div>
+                <div class="modal-header-actions">
+                    <span id="tm-count-badge" class="status-pill is-cyan">0 readings</span>
+                    <button id="tm-close-icon" class="modal-close-btn" type="button" aria-label="Close telemetry popup">&times;</button>
+                </div>
+            </div>
+
+            <div class="modal-body">
+                <div id="tm-loading" class="modal-state" hidden>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <span>Loading latest telemetry records…</span>
+                </div>
+
+                <div id="tm-error" class="notice is-error" role="alert" hidden>
+                    <span id="tm-error-text">Could not load telemetry records.</span>
+                    <button id="tm-retry-btn" class="btn btn-secondary btn-sm" type="button">Retry</button>
+                </div>
+
+                <div id="tm-empty" class="modal-state is-muted" hidden>
+                    No telemetry history available
+                </div>
+
+                <div id="tm-content" hidden>
+                    <div class="modal-charts-grid">
+                        <article class="modal-chart-box">
+                            <h3>Engine Temperature Trend</h3>
+                            <div id="tm-chart-temp" class="chart-host"></div>
+                        </article>
+                        <article class="modal-chart-box">
+                            <h3>Battery Voltage Trend</h3>
+                            <div id="tm-chart-voltage" class="chart-host"></div>
+                        </article>
+                        <article class="modal-chart-box">
+                            <h3>Engine Health Trend</h3>
+                            <div id="tm-chart-engine" class="chart-host"></div>
+                        </article>
+                    </div>
+
+                    <div class="table-wrap" style="margin-top: 18px;">
+                        <table class="compact-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Timestamp</th>
+                                    <th scope="col">Engine Temp (°C)</th>
+                                    <th scope="col">Engine Health (%)</th>
+                                    <th scope="col">Battery Voltage (V)</th>
+                                    <th scope="col">Usage Hours (h)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tm-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <span id="tm-updated-label" class="muted" style="font-size:0.78rem;"></span>
+                <div class="header-actions">
+                    <button id="tm-refresh-btn" class="btn btn-secondary btn-sm" type="button">Refresh Readings</button>
+                    <button id="tm-close-btn" class="btn btn-primary btn-sm" type="button">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Toast Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="{{ url_for('static', filename='js/charts.js') }}?v=7"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=7"></script>
+</body>
+</html>

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driver Sign Up · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=10">
+</head>
+<body data-page="signup" class="cinema-body">
+    <main class="cinema-stage cinema-video-stage">
+        <div class="cinema-backdrop" aria-hidden="true">
+            <video
+                id="fleet-bg-video"
+                class="cinema-bg-video"
+                autoplay
+                muted
+                loop
+                playsinline
+                preload="auto"
+                poster="{{ url_for('static', filename='images/fleet-hero.jpg') }}"
+            >
+                <source src="{{ url_for('static', filename='videos/fleet-highway.mp4') }}" type="video/mp4">
+            </video>
+            <img
+                class="cinema-reduced-fallback"
+                src="{{ url_for('static', filename='images/fleet-hero.jpg') }}"
+                alt=""
+            >
+            <div class="cinema-video-overlay"></div>
+        </div>
+
+        <section class="cinema-branding" aria-label="Connected Fleet Telemetry">
+            <h1 class="cinema-brand-heading">Connected Fleet Telemetry</h1>
+            <div class="auth-copper-rule" aria-hidden="true"></div>
+            <p class="cinema-brand-subtitle">Smart Fleet Monitoring &amp; Predictive Maintenance</p>
+            <p class="cinema-brand-description">
+                Real-time engine diagnostics, battery health monitoring, automated fault alerts, and role-based dashboards designed for modern commercial fleets.
+            </p>
+        </section>
+
+        <section class="cinema-card cinema-card-wide" aria-labelledby="signup-heading">
+            <div class="cinema-brand">
+                <span class="brand-mark brand-mark-svg cinema-logo-mark" aria-hidden="true">
+                    <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                        <path d="M5 19L12 7L17.5 16.5L21 11.5L23.5 19" stroke="#C77D45" stroke-width="2.1" stroke-linecap="square" stroke-linejoin="miter"/>
+                        <path d="M4 22.5H24" stroke="#E9D5B5" stroke-width="1.4" stroke-opacity="0.8"/>
+                    </svg>
+                </span>
+                <span class="cinema-brand-name">Connected Fleet</span>
+            </div>
+
+            <div class="cinema-header">
+                <p class="eyebrow">Driver Registration</p>
+                <h2 id="signup-heading">Create Driver account</h2>
+                <p class="cinema-desc">Public signup creates a Driver account assigned by your administrator.</p>
+            </div>
+
+            {% if error %}
+            <div class="notice is-error" role="alert">{{ error }}</div>
+            {% endif %}
+            <div id="auth-client-notice" class="notice is-error" role="alert" hidden></div>
+
+            <form id="signup-form" class="auth-form" method="post" action="{{ url_for('signup_page') }}" novalidate>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                <label class="field auth-field">
+                    <span>Full Name</span>
+                    <input
+                        id="signup-name"
+                        name="full_name"
+                        type="text"
+                        value="{{ full_name }}"
+                        minlength="2"
+                        maxlength="120"
+                        autocomplete="name"
+                        placeholder="e.g. Arjun Reddy"
+                        required
+                    >
+                </label>
+
+                <label class="field auth-field">
+                    <span>Email Address</span>
+                    <input
+                        id="signup-email"
+                        name="email"
+                        type="email"
+                        value="{{ email }}"
+                        autocomplete="email"
+                        placeholder="driver@fleetcompany.com"
+                        required
+                    >
+                </label>
+
+                <div class="auth-grid-two">
+                    <label class="field auth-field">
+                        <span>Password</span>
+                        <div class="password-field">
+                            <input
+                                id="signup-password"
+                                name="password"
+                                type="password"
+                                autocomplete="new-password"
+                                placeholder="Min 8 chars, strong"
+                                required
+                            >
+                            <button
+                                class="password-toggle password-eye-btn"
+                                type="button"
+                                data-toggle-password="signup-password"
+                                aria-label="Show password"
+                                title="Show password"
+                                aria-pressed="false"
+                            >
+                                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path>
+                                    <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path>
+                                    <line x1="2" y1="2" x2="22" y2="22"></line>
+                                    <path d="M9.9 9.9a3 3 0 0 0 4.24 4.24"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </label>
+
+                    <label class="field auth-field">
+                        <span>Confirm Password</span>
+                        <div class="password-field">
+                            <input
+                                id="signup-confirm-password"
+                                name="confirm_password"
+                                type="password"
+                                autocomplete="new-password"
+                                placeholder="Re-enter password"
+                                required
+                            >
+                            <button
+                                class="password-toggle password-eye-btn"
+                                type="button"
+                                data-toggle-password="signup-confirm-password"
+                                aria-label="Show confirm password"
+                                title="Show confirm password"
+                                aria-pressed="false"
+                            >
+                                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path>
+                                    <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path>
+                                    <line x1="2" y1="2" x2="22" y2="22"></line>
+                                    <path d="M9.9 9.9a3 3 0 0 0 4.24 4.24"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </label>
+                </div>
+
+                <p class="password-hint">
+                    Use at least 8 characters with uppercase, lowercase, a number, and a special character.
+                </p>
+
+                <button class="btn btn-primary auth-submit auth-cinema-submit" type="submit">Create Driver Account</button>
+            </form>
+
+            <div class="auth-divider" aria-hidden="true"></div>
+
+            <p class="auth-footer">
+                Already registered?
+                <a class="auth-link" href="{{ url_for('login_page') }}">Back to login</a>
+            </p>
+        </section>
+
+        <div class="cinema-spacer" aria-hidden="true"></div>
+    </main>
+
+    <script src="{{ url_for('static', filename='js/auth.js') }}?v=10"></script>
+</body>
+</html>

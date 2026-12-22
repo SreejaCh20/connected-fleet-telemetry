@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{{ vehicle_id }} · Vehicle Details · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body data-page="vehicle_detail" data-vehicle-id="{{ vehicle_id }}" data-user-role="{{ current_user.role if current_user else '' }}">
+    <div class="app-shell">
+        {% set active_nav = 'vehicles' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">Vehicle Profile</p>
+                    <h1 id="vd-heading">{{ vehicle_id }}</h1>
+                    <p id="vd-subheading" class="lede">Loading vehicle details…</p>
+                </div>
+                <div class="header-actions">
+                    <a class="btn btn-secondary" href="{{ url_for('vehicles_page') }}">Back to Vehicles</a>
+                    {% if current_user and current_user.role in ('admin', 'fleet_manager') %}
+                    <button id="vd-toggle-status-button" class="btn btn-secondary" type="button" disabled>Update Status</button>
+                    <button id="vd-evaluate-button" class="btn btn-primary" type="button" disabled>Evaluate &amp; Sync Alerts</button>
+                    {% endif %}
+                </div>
+            </header>
+
+            <div id="vd-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+            <section class="card vd-hero-card vd-hero-card-media" aria-label="Vehicle overall health score">
+                <div class="vd-thumb">
+                    <img src="{{ url_for('static', filename='images/fleet-hero.jpg') }}" alt="Commercial fleet vehicle">
+                </div>
+                <div id="vd-score-ring" class="score-ring vd-score-ring" style="--ring-pct: 0; --ring-color: #C77D45;">
+                    <span id="vd-score" class="score-ring-value tabular">—</span>
+                </div>
+                <div>
+                    <p class="eyebrow">Overall Vehicle Health Score</p>
+                    <h2 id="vd-health-status" style="font-size:1.55rem;">Loading…</h2>
+                    <p id="vd-last-reading" class="card-subtitle">Waiting for latest telemetry…</p>
+                </div>
+            </section>
+
+            <section class="kpi-grid" aria-label="Vehicle live health metrics">
+                <article class="kpi-card is-warning">
+                    <p class="kpi-label">Engine Temp</p>
+                    <p id="vd-temp" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Latest reading (°C)</p>
+                </article>
+                <article class="kpi-card is-healthy">
+                    <p class="kpi-label">Engine Health</p>
+                    <p id="vd-engine-health" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Condition (%)</p>
+                </article>
+                <article class="kpi-card is-cyan">
+                    <p class="kpi-label">Battery Voltage</p>
+                    <p id="vd-voltage" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Latest reading (V)</p>
+                </article>
+                <article class="kpi-card is-cyan">
+                    <p class="kpi-label">Usage Hours</p>
+                    <p id="vd-usage" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Cumulative runtime (h)</p>
+                </article>
+            </section>
+
+            <section class="detail-two-col">
+                <article class="card">
+                    <div class="card-heading-row">
+                        <div>
+                            <h2>Vehicle information</h2>
+                            <p class="card-subtitle">Edit metadata safely without deleting historical telemetry or alerts.</p>
+                        </div>
+                        <span id="vd-active-pill" class="status-pill is-unknown">—</span>
+                    </div>
+
+                    <form id="vd-edit-form" novalidate>
+                        <div class="field-grid field-grid-2">
+                            <label class="field">
+                                <span>Vehicle Name / Model *</span>
+                                <input id="vd-model" type="text" required>
+                            </label>
+                            <label class="field">
+                                <span>Manufacturer</span>
+                                <input id="vd-manufacturer" type="text">
+                            </label>
+                            <label class="field">
+                                <span>Registration Number</span>
+                                <input id="vd-reg" type="text">
+                            </label>
+                            <label class="field">
+                                <span>Vehicle Type</span>
+                                <input id="vd-type" type="text">
+                            </label>
+                            <label class="field">
+                                <span>Fuel Type</span>
+                                <input id="vd-fuel" type="text">
+                            </label>
+                            <label class="field">
+                                <span>Manufacturing Year</span>
+                                <input id="vd-year" type="number" min="1950" max="2035">
+                            </label>
+                        </div>
+                        <div class="field" style="margin-top: 12px;">
+                            <span>Description</span>
+                            <textarea id="vd-description" rows="2"></textarea>
+                        </div>
+                        {% if current_user and current_user.role in ('admin', 'fleet_manager') %}
+                        <div class="form-actions">
+                            <button id="vd-save-button" class="btn btn-primary btn-sm" type="submit">Save Changes</button>
+                        </div>
+                        {% endif %}
+                    </form>
+                </article>
+
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Detected faults &amp; recommendation</h2>
+                        <p class="card-subtitle">Evaluated from latest SQLite telemetry.</p>
+                    </div>
+                    <div id="vd-faults-list" class="faults-box">
+                        <p class="muted">Loading fault analysis…</p>
+                    </div>
+                    <div class="recommendation-box" style="margin-top: 14px;">
+                        <strong>Maintenance Recommendation</strong>
+                        <span id="vd-recommendation">Loading…</span>
+                    </div>
+                </article>
+            </section>
+
+            <section class="charts-grid-3">
+                <article class="card chart-card">
+                    <h3>Temperature History (°C)</h3>
+                    <div id="vd-chart-temp" class="chart-host"></div>
+                </article>
+                <article class="card chart-card">
+                    <h3>Battery Voltage History (V)</h3>
+                    <div id="vd-chart-voltage" class="chart-host"></div>
+                </article>
+                <article class="card chart-card">
+                    <h3>Engine Health History (%)</h3>
+                    <div id="vd-chart-engine" class="chart-host"></div>
+                </article>
+            </section>
+
+            <section class="detail-two-col">
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Telemetry &amp; usage history</h2>
+                        <p class="card-subtitle">Latest 15 readings stored in SQLite.</p>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="compact-table">
+                            <thead>
+                                <tr>
+                                    <th>Timestamp</th>
+                                    <th>Temp</th>
+                                    <th>Engine</th>
+                                    <th>Battery</th>
+                                    <th>Usage</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vd-telemetry-body">
+                                <tr><td colspan="5" class="table-empty">Loading…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="card">
+                    <div class="card-heading-row">
+                        <div>
+                            <h2>Related alerts</h2>
+                            <p class="card-subtitle">Open and historical alerts for this vehicle.</p>
+                        </div>
+                        <a class="btn btn-secondary btn-sm" href="{{ url_for('alerts_page') }}">All Alerts</a>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="compact-table">
+                            <thead>
+                                <tr>
+                                    <th>Fault</th>
+                                    <th>Severity</th>
+                                    <th>Status</th>
+                                    <th>Date</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vd-alerts-body">
+                                <tr><td colspan="4" class="table-empty">Loading…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+            </section>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/fleet_pages.js') }}"></script>
+</body>
+</html>

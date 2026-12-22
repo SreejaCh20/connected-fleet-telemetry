@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>Simulation Control · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body data-page="simulation" data-user-role="{{ current_user.role if current_user else '' }}">
+    <div class="app-shell">
+        {% set active_nav = 'simulation' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">Telemetry Generator</p>
+                    <h1>Simulation management</h1>
+                    <p class="lede">Control the Python generator-based sensor simulator for all active fleet vehicles safely from one place.</p>
+                </div>
+                <div class="header-actions">
+                    <span id="sim-status-pill" class="status-pill is-unknown">Checking…</span>
+                    <button id="sim-refresh-button" class="btn btn-secondary" type="button">Refresh Status</button>
+                </div>
+            </header>
+
+            <div id="sim-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+            <section class="kpi-grid">
+                <article class="kpi-card is-cyan">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Active Vehicles</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"></path><circle cx="17" cy="18" r="2"></circle><circle cx="7" cy="18" r="2"></circle></svg></span>
+                    </div>
+                    <p id="sim-active-count" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Included in each cycle</p>
+                </article>
+                <article class="kpi-card is-healthy">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Cycles Completed</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></span>
+                    </div>
+                    <p id="sim-cycles" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">In current server session</p>
+                </article>
+                <article class="kpi-card is-warning">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Interval (s)</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></span>
+                    </div>
+                    <p id="sim-interval-display" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Seconds between cycles</p>
+                </article>
+                <article class="kpi-card is-cyan">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Last Stored</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg></span>
+                    </div>
+                    <p id="sim-last-stored" class="kpi-value tabular">—</p>
+                    <p id="sim-last-run" class="kpi-hint">Not run yet</p>
+                </article>
+            </section>
+
+            <section class="card">
+                <div class="card-heading">
+                    <h2>Controls</h2>
+                    <p class="card-subtitle">
+                        Start and stop vehicle telemetry generation from this page. The simulator automatically generates and stores live sensor readings for all active vehicles.
+                    </p>
+                </div>
+
+                {% if current_user and current_user.role in ('admin', 'fleet_manager') %}
+                <div class="sim-control-row">
+                    <label class="field" style="max-width: 220px;">
+                        <span>Simulation Interval (seconds)</span>
+                        <input id="sim-interval-input" type="number" min="1" max="3600" step="1" value="10">
+                    </label>
+                    <div class="filter-actions">
+                        <button id="sim-start-button" class="btn btn-primary" type="button">Start Simulation</button>
+                        <button id="sim-stop-button" class="btn btn-deactivate" type="button">Stop Simulation</button>
+                        <button id="sim-once-button" class="btn btn-secondary" type="button">Run Single Cycle</button>
+                    </div>
+                </div>
+                {% else %}
+                <div class="notice is-info">
+                    Only Administrators and Fleet Managers can start or stop simulations. You can monitor live status and latest readings below.
+                </div>
+                {% endif %}
+            </section>
+
+            <section class="card">
+                <div class="card-heading">
+                    <h2>Latest telemetry by active vehicle</h2>
+                    <p class="card-subtitle">Inactive vehicles are automatically skipped.</p>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Vehicle ID</th>
+                                <th>Model</th>
+                                <th>Profile</th>
+                                <th>Temp (°C)</th>
+                                <th>Engine Health (%)</th>
+                                <th>Battery (V)</th>
+                                <th>Usage (h)</th>
+                                <th>Recorded</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sim-readings-body">
+                            <tr><td colspan="8" class="table-empty">Loading latest readings…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/fleet_pages.js') }}"></script>
+</body>
+</html>

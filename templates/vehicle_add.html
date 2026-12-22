@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>Add Vehicle · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body data-page="vehicle_add">
+    <div class="app-shell">
+        {% set active_nav = 'vehicle_add' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">Fleet Registry</p>
+                    <h1>Add a new vehicle</h1>
+                    <p class="lede">Register a vehicle to begin tracking telemetry, health scores, faults, and maintenance alerts.</p>
+                </div>
+                <div class="header-actions">
+                    <a class="btn btn-secondary" href="{{ url_for('vehicles_page') }}">Back to Vehicles</a>
+                </div>
+            </header>
+
+            <section class="card">
+                <div class="card-heading">
+                    <h2>Vehicle details</h2>
+                    <p class="card-subtitle">Vehicle ID and Vehicle Name/Model are required. Duplicate Vehicle IDs and registration numbers are prevented automatically.</p>
+                </div>
+
+                <div id="add-vehicle-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+                <form id="add-vehicle-form" novalidate>
+                    <div class="field-grid">
+                        <label class="field">
+                            <span>Vehicle ID *</span>
+                            <input id="av-vehicle-id" name="vehicle_id" type="text" maxlength="64" placeholder="e.g. CF-1002" required>
+                        </label>
+                        <label class="field">
+                            <span>Vehicle Name / Model *</span>
+                            <input id="av-vehicle-model" name="vehicle_model" type="text" maxlength="120" placeholder="e.g. Tata Prima 5530.S" required>
+                        </label>
+                        <label class="field">
+                            <span>Manufacturer</span>
+                            <input id="av-manufacturer" name="manufacturer" type="text" maxlength="100" placeholder="e.g. Tata Motors">
+                        </label>
+                        <label class="field">
+                            <span>Registration Number</span>
+                            <input id="av-registration-number" name="registration_number" type="text" maxlength="32" placeholder="e.g. KA01AB5678">
+                        </label>
+                        <label class="field">
+                            <span>Vehicle Type</span>
+                            <select id="av-vehicle-type" name="vehicle_type">
+                                <option value="">Select type</option>
+                                <option value="Heavy Truck">Heavy Truck</option>
+                                <option value="Light Truck">Light Truck</option>
+                                <option value="Delivery Van">Delivery Van</option>
+                                <option value="Bus">Bus</option>
+                                <option value="Utility Vehicle">Utility Vehicle</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Fuel Type</span>
+                            <select id="av-fuel-type" name="fuel_type">
+                                <option value="">Select fuel type</option>
+                                <option value="Diesel">Diesel</option>
+                                <option value="Petrol">Petrol</option>
+                                <option value="Electric">Electric</option>
+                                <option value="Hybrid">Hybrid</option>
+                                <option value="CNG">CNG</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Manufacturing Year</span>
+                            <input id="av-manufacturing-year" name="manufacturing_year" type="number" min="1950" max="2035" placeholder="e.g. 2024">
+                        </label>
+                        <label class="field">
+                            <span>Status</span>
+                            <select id="av-status" name="status">
+                                <option value="Active" selected>Active</option>
+                                <option value="Inactive">Inactive</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div class="field" style="margin-top: 16px;">
+                        <span>Description (optional)</span>
+                        <textarea id="av-description" name="description" rows="3" placeholder="Route notes, depot assignment, or maintenance context…"></textarea>
+                    </div>
+
+                    <div class="form-actions">
+                        <a class="btn btn-secondary" href="{{ url_for('vehicles_page') }}">Cancel</a>
+                        <button id="av-submit-button" class="btn btn-primary" type="submit">Register Vehicle</button>
+                    </div>
+                </form>
+            </section>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/fleet_pages.js') }}"></script>
+</body>
+</html>

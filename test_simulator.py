@@ -168,7 +168,18 @@ class SimulatorGeneratorTests(unittest.TestCase):
                 self.assertEqual(db_one("SELECT COUNT(*) AS c FROM telemetry")["c"], 3)
 
                 # Immediate retry skips duplicates / too-recent readings.
-                skipped = simulator.simulate_all_vehicles()
+                # Pin _utc_now within 1s of cycle1's earliest whole-second SQLite
+                # CURRENT_TIMESTAMP so the assertion cannot flake on a second rollover.
+                earliest_ts = simulator._parse_timestamp(
+                    db_one("SELECT MIN(recorded_at) AS ts FROM telemetry")["ts"]
+                )
+                self.assertIsNotNone(earliest_ts)
+                with mock.patch.object(
+                    simulator,
+                    "_utc_now",
+                    return_value=earliest_ts + timedelta(milliseconds=250),
+                ):
+                    skipped = simulator.simulate_all_vehicles()
                 self.assertEqual(len(skipped), 0)
                 self.assertEqual(db_one("SELECT COUNT(*) AS c FROM telemetry")["c"], 3)
 

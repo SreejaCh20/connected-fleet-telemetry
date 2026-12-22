@@ -3,95 +3,124 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vehicle Registration · Connected Fleet</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>Vehicles · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
 </head>
-<body>
-    <header class="topbar">
-        <div class="topbar-inner">
-            <a class="brand" href="{{ url_for('vehicles_page') }}">
-                <span class="brand-mark" aria-hidden="true">CF</span>
-                <span>
-                    <span class="brand-name">Connected Fleet</span>
-                    <span class="brand-tag">Telemetry &amp; Maintenance</span>
-                </span>
-            </a>
-            <nav class="nav" aria-label="Primary">
-                <a href="{{ url_for('index') }}">Dashboard</a>
-                <a class="is-active" href="{{ url_for('vehicles_page') }}" aria-current="page">Vehicles</a>
-            </nav>
-        </div>
-    </header>
+<body data-page="vehicles" data-user-role="{{ current_user.role if current_user else '' }}">
+    <div class="app-shell">
+        {% set active_nav = 'vehicles' %}
+        {% include '_sidebar.html' %}
 
-    <main class="page">
-        <section class="page-intro">
-            <div>
-                <p class="eyebrow">Fleet registry</p>
-                <h1>Vehicle registration</h1>
-                <p class="lede">Add a vehicle to the fleet roster. Registered assets appear in the table below and stay available for later telemetry and maintenance modules.</p>
-            </div>
-        </section>
-
-        <section class="card form-card">
-            <div class="card-heading">
-                <h2>Register a vehicle</h2>
-                <p>Vehicle ID and model are required. Registration number is optional.</p>
-            </div>
-
-            <div id="form-notice" class="notice" role="status" aria-live="polite" hidden></div>
-
-            <form id="vehicle-form" novalidate>
-                <div class="field-grid">
-                    <label class="field">
-                        <span>Vehicle ID</span>
-                        <input id="vehicle-id" name="vehicle_id" type="text" maxlength="64" autocomplete="off" placeholder="e.g. CF-1042" required>
-                    </label>
-                    <label class="field">
-                        <span>Vehicle Model</span>
-                        <input id="vehicle-model" name="vehicle_model" type="text" maxlength="120" autocomplete="off" placeholder="e.g. Tata Ultra T.16" required>
-                    </label>
-                    <label class="field">
-                        <span>Registration Number</span>
-                        <input id="registration-number" name="registration_number" type="text" maxlength="32" autocomplete="off" placeholder="e.g. KA01AB1234">
-                    </label>
-                </div>
-                <div class="form-actions">
-                    <button id="register-button" class="btn btn-primary" type="submit">Register Vehicle</button>
-                </div>
-            </form>
-        </section>
-
-        <section class="card">
-            <div class="card-heading card-heading-row">
+        <main class="main-content">
+            <header class="page-header">
                 <div>
-                    <h2>Registered vehicles</h2>
-                    <p id="vehicle-count">Loading the current roster…</p>
+                    <p class="eyebrow">Fleet Registry</p>
+                    <h1>Vehicle management</h1>
+                    <p class="lede">Register, search, filter, inspect, and deactivate fleet vehicles while keeping all historical telemetry and alerts.</p>
                 </div>
-                <button id="refresh-button" class="btn btn-secondary" type="button">Refresh</button>
-            </div>
+                {% if current_user and current_user.role in ('admin', 'fleet_manager') %}
+                <div class="header-actions">
+                    <a class="btn btn-primary" href="{{ url_for('add_vehicle_page') }}">+ Full Add Form</a>
+                </div>
+                {% endif %}
+            </header>
 
-            <div id="list-notice" class="notice" role="status" aria-live="polite" hidden></div>
+            {% if current_user and current_user.role in ('admin', 'fleet_manager') %}
+            <section class="card form-card">
+                <div class="card-heading">
+                    <h2>Quick register a vehicle</h2>
+                    <p class="card-subtitle">Vehicle ID and model are required. Use the full Add Vehicle page for manufacturer, type, fuel, year, and notes.</p>
+                </div>
 
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th scope="col">Vehicle ID</th>
-                            <th scope="col">Vehicle Model</th>
-                            <th scope="col">Registration Number</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Created Date</th>
-                        </tr>
-                    </thead>
-                    <tbody id="vehicle-table-body">
-                        <tr>
-                            <td colspan="5" class="table-empty">Loading vehicles…</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
-    </main>
+                <div id="form-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+                <form id="vehicle-form" novalidate>
+                    <div class="field-grid">
+                        <label class="field">
+                            <span>Vehicle ID</span>
+                            <input id="vehicle-id" name="vehicle_id" type="text" maxlength="64" autocomplete="off" placeholder="e.g. CF-1042" required>
+                        </label>
+                        <label class="field">
+                            <span>Vehicle Model</span>
+                            <input id="vehicle-model" name="vehicle_model" type="text" maxlength="120" autocomplete="off" placeholder="e.g. Tata Ultra T.16" required>
+                        </label>
+                        <label class="field">
+                            <span>Registration Number</span>
+                            <input id="registration-number" name="registration_number" type="text" maxlength="32" autocomplete="off" placeholder="e.g. KA01AB1234">
+                        </label>
+                    </div>
+                    <div class="form-actions">
+                        <button id="register-button" class="btn btn-primary" type="submit">Register Vehicle</button>
+                    </div>
+                </form>
+            </section>
+            {% endif %}
+
+            <section class="card">
+                <div class="card-heading-row">
+                    <div>
+                        <h2>Registered vehicles</h2>
+                        <p id="vehicle-count" class="card-subtitle">Loading the current roster…</p>
+                    </div>
+                    <button id="refresh-button" class="btn btn-secondary" type="button">Refresh</button>
+                </div>
+
+                <form id="vehicle-filter-form" class="filter-bar" style="margin-bottom: 16px;">
+                    <label class="field">
+                        <span>Search</span>
+                        <input id="vehicle-search" type="search" placeholder="ID, model, manufacturer, reg #…">
+                    </label>
+                    <label class="field" style="max-width: 190px;">
+                        <span>Status</span>
+                        <select id="vehicle-filter-status">
+                            <option value="">All statuses</option>
+                            <option value="Active">Active</option>
+                            <option value="Inactive">Inactive</option>
+                        </select>
+                    </label>
+                    <label class="field" style="max-width: 210px;">
+                        <span>Vehicle Type</span>
+                        <select id="vehicle-filter-type">
+                            <option value="">All types</option>
+                            <option value="Heavy Truck">Heavy Truck</option>
+                            <option value="Light Truck">Light Truck</option>
+                            <option value="Delivery Van">Delivery Van</option>
+                            <option value="Bus">Bus</option>
+                            <option value="Utility Vehicle">Utility Vehicle</option>
+                        </select>
+                    </label>
+                    <div class="filter-actions">
+                        <button class="btn btn-primary btn-sm" type="submit">Filter</button>
+                        <button id="vehicle-filter-reset" class="btn btn-secondary btn-sm" type="button">Reset</button>
+                    </div>
+                </form>
+
+                <div id="list-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Vehicle ID</th>
+                                <th scope="col">Vehicle Model</th>
+                                <th scope="col">Registration Number</th>
+                                <th scope="col">Type / Fuel</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Created Date</th>
+                                <th scope="col">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="vehicle-table-body">
+                            <tr>
+                                <td colspan="7" class="table-empty">Loading vehicles…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
 
     <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 </body>
