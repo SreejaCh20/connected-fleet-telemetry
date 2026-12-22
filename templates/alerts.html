@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>Maintenance Alerts · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body data-page="alerts" data-user-role="{{ current_user.role if current_user else '' }}">
+    <div class="app-shell">
+        {% set active_nav = 'alerts' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">Fault Management</p>
+                    <h1>Maintenance alerts</h1>
+                    <p class="lede">Review active vehicle faults, search or filter by status, severity, or vehicle, and resolve inspected alerts.</p>
+                </div>
+                <div class="header-actions">
+                    {% if current_user and current_user.role in ('admin', 'fleet_manager') %}
+                    <a class="btn btn-secondary" href="/api/reports/export/alerts">Export CSV</a>
+                    {% endif %}
+                    <button id="alerts-refresh-button" class="btn btn-primary" type="button">Refresh Alerts</button>
+                </div>
+            </header>
+
+            <section class="kpi-grid" aria-label="Alert summary counts">
+                <article class="kpi-card is-cyan">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Shown Alerts</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg></span>
+                    </div>
+                    <p id="alerts-kpi-total" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Matching current filter</p>
+                </article>
+                <article class="kpi-card is-critical">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Open Critical</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg></span>
+                    </div>
+                    <p id="alerts-kpi-critical" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Active severe faults</p>
+                </article>
+                <article class="kpi-card is-warning">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Open Warning</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg></span>
+                    </div>
+                    <p id="alerts-kpi-warning" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Active early warnings</p>
+                </article>
+                <article class="kpi-card is-healthy">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Resolved</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg></span>
+                    </div>
+                    <p id="alerts-kpi-resolved" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Closed maintenance alerts</p>
+                </article>
+            </section>
+
+            <section class="card">
+                <div class="card-heading">
+                    <h2>Search &amp; filter alerts</h2>
+                    <p class="card-subtitle">Filter dynamically using the backend alerts API query parameters.</p>
+                </div>
+
+                <form id="alerts-filter-form" class="filter-bar">
+                    <label class="field">
+                        <span>Search</span>
+                        <input id="filter-search" name="search" type="search" placeholder="Vehicle, fault, or message…">
+                    </label>
+                    <label class="field" style="max-width: 170px;">
+                        <span>Alert Status</span>
+                        <select id="filter-status" name="status">
+                            <option value="">All statuses</option>
+                            <option value="Open">Open</option>
+                            <option value="Resolved">Resolved</option>
+                        </select>
+                    </label>
+                    <label class="field" style="max-width: 170px;">
+                        <span>Severity</span>
+                        <select id="filter-severity" name="severity">
+                            <option value="">All severities</option>
+                            <option value="Critical">Critical</option>
+                            <option value="Warning">Warning</option>
+                            <option value="Info">Info</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Vehicle ID</span>
+                        <select id="filter-vehicle" name="vehicle_id">
+                            <option value="">All vehicles</option>
+                        </select>
+                    </label>
+                    <div class="filter-actions">
+                        <button id="apply-filters-button" class="btn btn-primary" type="submit">Apply</button>
+                        <button id="reset-filters-button" class="btn btn-secondary" type="button">Reset</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="card">
+                <div class="card-heading-row">
+                    <div>
+                        <h2>Alert log</h2>
+                        <p id="alerts-count" class="card-subtitle">Loading alerts…</p>
+                    </div>
+                </div>
+
+                <div id="alerts-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Vehicle</th>
+                                <th scope="col">Fault Type</th>
+                                <th scope="col">Severity</th>
+                                <th scope="col">Alert Message</th>
+                                <th scope="col">Created Date</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="alerts-table-body">
+                            <tr>
+                                <td colspan="7" class="table-empty">Loading alerts…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/alerts.js') }}"></script>
+</body>
+</html>

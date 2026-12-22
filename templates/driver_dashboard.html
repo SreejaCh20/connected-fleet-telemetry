@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>My Vehicle · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body data-page="driver_dashboard" data-user-role="driver">
+    <div class="app-shell">
+        {% set active_nav = 'driver' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="page-header" id="my-vehicle">
+                <div>
+                    <p class="eyebrow">Driver Workspace</p>
+                    <h1>Welcome, {{ current_user.full_name if current_user else 'Driver' }}</h1>
+                    <p id="drv-subtitle" class="lede">Loading your assigned vehicle telemetry…</p>
+                </div>
+                <div class="status-toolbar" aria-label="Driver vehicle live status">
+                    <span id="drv-live-badge" class="live-badge is-nodata">
+                        <span class="live-dot" aria-hidden="true"></span>
+                        <span id="drv-live-text">CHECKING…</span>
+                    </span>
+                    <span id="drv-updated" class="last-updated">Loading…</span>
+                    <button id="drv-refresh-btn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+                </div>
+            </header>
+
+            <div id="drv-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+            <section id="drv-unassigned-card" class="card empty-state" hidden>
+                <img class="driver-empty-img" src="{{ url_for('static', filename='images/fleet-hero.jpg') }}" alt="Commercial fleet trucks">
+                <h2 style="margin-top: 16px;">No Vehicle Assigned</h2>
+                <p id="drv-unassigned-msg" class="card-subtitle" style="max-width: 520px; margin: 8px auto 0;">
+                    Your vehicle has not been assigned yet. Please contact your administrator.
+                </p>
+            </section>
+
+            <div id="drv-content" hidden>
+                <section class="card driver-hero-card" id="vehicle-health">
+                    <div class="driver-hero-media">
+                        <img src="{{ url_for('static', filename='images/fleet-hero.jpg') }}" alt="Assigned commercial vehicle">
+                        <div class="driver-hero-shade"></div>
+                        <div class="driver-hero-tag">
+                            <span id="drv-vehicle-id" class="mono">—</span>
+                        </div>
+                    </div>
+                    <div class="driver-hero-info">
+                        <p class="eyebrow">Assigned Vehicle</p>
+                        <h2 id="drv-vehicle-model">—</h2>
+                        <p id="drv-vehicle-meta" class="card-subtitle">—</p>
+                        <p id="drv-last-reading" class="last-updated" style="margin-top: 10px;">Latest telemetry: —</p>
+                    </div>
+                    <div class="driver-score-box">
+                        <div id="drv-score-ring" class="score-ring vd-score-ring" style="--ring-pct: 0; --ring-color: #C77D45;">
+                            <span id="drv-score" class="score-ring-value tabular">—</span>
+                        </div>
+                        <span id="drv-health-pill" class="status-pill is-unknown">—</span>
+                    </div>
+                </section>
+
+                <section class="kpi-grid" id="live-telemetry" aria-label="Live sensor readings">
+                    <article class="kpi-card is-warning">
+                        <p class="kpi-label">Engine Temperature</p>
+                        <p id="drv-temp" class="kpi-value tabular">—</p>
+                        <p class="kpi-hint">Latest reading (°C)</p>
+                    </article>
+                    <article class="kpi-card is-healthy">
+                        <p class="kpi-label">Engine Health</p>
+                        <p id="drv-engine-health" class="kpi-value tabular">—</p>
+                        <p class="kpi-hint">Condition (%)</p>
+                    </article>
+                    <article class="kpi-card is-cyan">
+                        <p class="kpi-label">Battery Voltage</p>
+                        <p id="drv-voltage" class="kpi-value tabular">—</p>
+                        <p class="kpi-hint">Latest reading (V)</p>
+                    </article>
+                    <article class="kpi-card is-cyan">
+                        <p class="kpi-label">Usage Hours</p>
+                        <p id="drv-usage" class="kpi-value tabular">—</p>
+                        <p class="kpi-hint">Cumulative runtime (h)</p>
+                    </article>
+                </section>
+
+                <section class="charts-grid-3">
+                    <article class="card chart-card">
+                        <h3>Engine Temperature History (°C)</h3>
+                        <div id="drv-chart-temp" class="chart-host"></div>
+                    </article>
+                    <article class="card chart-card">
+                        <h3>Battery Voltage History (V)</h3>
+                        <div id="drv-chart-voltage" class="chart-host"></div>
+                    </article>
+                    <article class="card chart-card">
+                        <h3>Engine Health History (%)</h3>
+                        <div id="drv-chart-engine" class="chart-host"></div>
+                    </article>
+                </section>
+
+                <section class="detail-two-col" id="recommendations">
+                    <article class="card">
+                        <div class="card-heading">
+                            <h2>Detected faults</h2>
+                            <p class="card-subtitle">Active issues detected for your assigned vehicle.</p>
+                        </div>
+                        <div id="drv-faults" class="faults-box">
+                            <p class="muted">Loading…</p>
+                        </div>
+                    </article>
+                    <article class="card">
+                        <div class="card-heading">
+                            <h2>Maintenance recommendations</h2>
+                            <p class="card-subtitle">Guidance based on your vehicle's latest evaluation.</p>
+                        </div>
+                        <div class="recommendation-box">
+                            <strong>Recommended Action</strong>
+                            <span id="drv-recommendation">Loading…</span>
+                        </div>
+                    </article>
+                </section>
+
+                <section class="card" id="my-alerts">
+                    <div class="card-heading-row">
+                        <div>
+                            <h2>My vehicle alerts</h2>
+                            <p class="card-subtitle">Alerts strictly limited to your assigned vehicle.</p>
+                        </div>
+                        <a class="btn btn-secondary btn-sm" href="{{ url_for('alerts_page') }}">Open Alerts View</a>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="compact-table">
+                            <thead>
+                                <tr>
+                                    <th>Fault Type</th>
+                                    <th>Severity</th>
+                                    <th>Message</th>
+                                    <th>Status</th>
+                                    <th>Created</th>
+                                </tr>
+                            </thead>
+                            <tbody id="drv-alerts-body">
+                                <tr><td colspan="5" class="table-empty">Loading alerts…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/driver.js') }}"></script>
+</body>
+</html>

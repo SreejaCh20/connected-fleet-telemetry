@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>User Management · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body data-page="admin_users">
+    <div class="app-shell">
+        {% set active_nav = 'admin_users' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">Admin Dashboard</p>
+                    <h1>User management</h1>
+                    <p class="lede">Review registered platform accounts, verify roles, and activate or deactivate Fleet Manager access.</p>
+                </div>
+                <div class="header-actions">
+                    <a class="btn btn-secondary" href="{{ url_for('index') }}">Fleet Dashboard</a>
+                    <button id="users-refresh-button" class="btn btn-primary" type="button">Refresh Users</button>
+                </div>
+            </header>
+
+            <section class="kpi-grid" aria-label="User summary counts">
+                <article class="kpi-card is-cyan">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Total Users</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg></span>
+                    </div>
+                    <p id="users-kpi-total" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Registered accounts</p>
+                </article>
+                <article class="kpi-card is-healthy">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Fleet Managers</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><polyline points="17 11 19 13 23 9"></polyline></svg></span>
+                    </div>
+                    <p id="users-kpi-active-managers" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Active managers</p>
+                </article>
+                <article class="kpi-card is-warning">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Inactive Accounts</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg></span>
+                    </div>
+                    <p id="users-kpi-inactive" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Sign-in blocked</p>
+                </article>
+                <article class="kpi-card is-cyan">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Drivers / Admins</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg></span>
+                    </div>
+                    <p id="users-kpi-admins" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Driver &amp; admin accounts</p>
+                </article>
+            </section>
+
+            <section class="card">
+                <div class="card-heading">
+                    <h2>Create user account</h2>
+                    <p class="card-subtitle">Provision a Fleet Manager or Driver account (with optional vehicle assignment). Admin accounts remain CLI-only.</p>
+                </div>
+                <div id="create-user-notice" class="notice" role="status" aria-live="polite" hidden></div>
+                <form id="admin-create-user-form" novalidate>
+                    <div class="field-grid">
+                        <label class="field">
+                            <span>Full Name *</span>
+                            <input id="cu-name" type="text" placeholder="e.g. Rohan Verma" required>
+                        </label>
+                        <label class="field">
+                            <span>Email *</span>
+                            <input id="cu-email" type="email" placeholder="rohan@fleet.com" required>
+                        </label>
+                        <label class="field">
+                            <span>Password *</span>
+                            <input id="cu-password" type="password" placeholder="Strong password (8+ chars)" required>
+                        </label>
+                        <label class="field">
+                            <span>Role</span>
+                            <select id="cu-role">
+                                <option value="driver" selected>Driver</option>
+                                <option value="fleet_manager">Fleet Manager</option>
+                            </select>
+                        </label>
+                        <label class="field" id="cu-vehicle-wrap">
+                            <span>Assigned Vehicle (Drivers)</span>
+                            <select id="cu-vehicle">
+                                <option value="">Unassigned</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="form-actions">
+                        <button id="cu-submit" class="btn btn-primary btn-sm" type="submit">Create Account</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="card">
+                <div class="card-heading-row">
+                    <div>
+                        <h2>Platform accounts</h2>
+                        <p id="users-count" class="card-subtitle">Loading users…</p>
+                    </div>
+                </div>
+
+                <div id="users-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Full Name</th>
+                                <th scope="col">Email</th>
+                                <th scope="col">Role</th>
+                                <th scope="col">Assigned Vehicle</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Created Date</th>
+                                <th scope="col">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="users-table-body">
+                            <tr>
+                                <td colspan="7" class="table-empty">Loading accounts…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/admin_users.js') }}?v=7"></script>
+</body>
+</html>

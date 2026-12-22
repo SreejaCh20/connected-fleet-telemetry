@@ -1,0 +1,4 @@
+Flask==3.1.3
+flask-cors==6.0.5
+# Optional dependency for AWS_MODE (DynamoDB, SNS, IoT Core, CloudWatch)
+boto3>=1.34.0

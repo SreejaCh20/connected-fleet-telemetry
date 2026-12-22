@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>Reports &amp; Analytics · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body data-page="reports" data-user-role="{{ current_user.role if current_user else '' }}">
+    <div class="app-shell">
+        {% set active_nav = 'reports' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">Analytics &amp; Export</p>
+                    <h1>Fleet reports</h1>
+                    <p class="lede">Review health summaries, fault distribution, telemetry ranges, and export CSV reports.</p>
+                </div>
+                {% if current_user and current_user.role in ('admin', 'fleet_manager') %}
+                <div class="header-actions">
+                    <a class="btn btn-secondary" href="/api/reports/export/vehicles">Export Vehicles CSV</a>
+                    <a class="btn btn-primary" href="/api/reports/export/alerts">Export Alerts CSV</a>
+                </div>
+                {% endif %}
+            </header>
+
+            <div id="reports-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+            <section class="kpi-grid">
+                <article class="kpi-card is-cyan">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Total Vehicles</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"></path><circle cx="17" cy="18" r="2"></circle><circle cx="7" cy="18" r="2"></circle></svg></span>
+                    </div>
+                    <p id="rp-total" class="kpi-value tabular">—</p>
+                    <p id="rp-active-hint" class="kpi-hint">Active: —</p>
+                </article>
+                <article class="kpi-card is-healthy">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Healthy</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg></span>
+                    </div>
+                    <p id="rp-healthy" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Normal operating band</p>
+                </article>
+                <article class="kpi-card is-warning">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Warning</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg></span>
+                    </div>
+                    <p id="rp-warning" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Maintenance recommended</p>
+                </article>
+                <article class="kpi-card is-critical">
+                    <div class="kpi-head">
+                        <p class="kpi-label">Critical</p>
+                        <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg></span>
+                    </div>
+                    <p id="rp-critical" class="kpi-value tabular">—</p>
+                    <p class="kpi-hint">Immediate attention</p>
+                </article>
+            </section>
+
+            <section class="charts-grid-3" style="margin-bottom: 20px;">
+                <article class="card chart-card">
+                    <div class="card-heading">
+                        <h2>Health distribution</h2>
+                        <p class="card-subtitle">Healthy, Warning, and Critical vehicles.</p>
+                    </div>
+                    <div id="rp-health-donut" class="chart-host"></div>
+                </article>
+
+                <article class="card chart-card">
+                    <div class="card-heading">
+                        <h2>Vehicle comparison</h2>
+                        <p class="card-subtitle">Overall health score across the fleet.</p>
+                    </div>
+                    <div id="rp-vehicle-compare" class="chart-host"></div>
+                </article>
+
+                <article class="card chart-card">
+                    <div class="card-heading">
+                        <h2>Fault distribution</h2>
+                        <p class="card-subtitle">Active fault types detected in SQLite.</p>
+                    </div>
+                    <div id="rp-fault-chart" class="chart-host"></div>
+                </article>
+            </section>
+
+            <section class="card" style="margin-bottom: 20px;">
+                <div class="card-heading">
+                    <h2>Telemetry &amp; alert summary</h2>
+                    <p class="card-subtitle">Aggregated directly from SQLite records.</p>
+                </div>
+                <div class="metrics-grid" id="rp-telemetry-summary" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
+                    <div class="metric-tile"><span class="metric-label">Total Readings</span><span id="rp-readings" class="metric-value tabular">—</span></div>
+                    <div class="metric-tile"><span class="metric-label">Avg / Max Temp</span><span id="rp-temp-stats" class="metric-value tabular">—</span></div>
+                    <div class="metric-tile"><span class="metric-label">Avg / Min Voltage</span><span id="rp-volt-stats" class="metric-value tabular">—</span></div>
+                    <div class="metric-tile"><span class="metric-label">Alerts (Open / Resolved)</span><span id="rp-alert-stats" class="metric-value tabular">—</span></div>
+                </div>
+            </section>
+
+            <section class="detail-two-col">
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Critical vehicles</h2>
+                        <p class="card-subtitle">Require immediate inspection.</p>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="compact-table">
+                            <thead><tr><th>Vehicle</th><th>Score</th><th>Faults</th></tr></thead>
+                            <tbody id="rp-critical-body"><tr><td colspan="3" class="table-empty">Loading…</td></tr></tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="card">
+                    <div class="card-heading">
+                        <h2>Warning vehicles</h2>
+                        <p class="card-subtitle">Schedule preventive maintenance.</p>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="compact-table">
+                            <thead><tr><th>Vehicle</th><th>Score</th><th>Faults</th></tr></thead>
+                            <tbody id="rp-warning-body"><tr><td colspan="3" class="table-empty">Loading…</td></tr></tbody>
+                        </table>
+                    </div>
+                </article>
+            </section>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/fleet_pages.js') }}"></script>
+</body>
+</html>

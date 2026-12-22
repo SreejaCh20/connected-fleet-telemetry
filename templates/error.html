@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ status_code }} · {{ title }} · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7">
+</head>
+<body class="auth-body">
+    <main class="auth-wrapper">
+        <section class="auth-card" aria-labelledby="error-heading">
+            <div class="auth-brand">
+                <span class="brand-mark" aria-hidden="true">CF</span>
+                <div>
+                    <span class="brand-name">Connected Fleet Telemetry</span>
+                    <span class="brand-tag">Condition-Based Maintenance Platform</span>
+                </div>
+            </div>
+
+            <div class="auth-header">
+                <p class="eyebrow">HTTP {{ status_code }}</p>
+                <h1 id="error-heading">{{ title }}</h1>
+                <p class="card-subtitle">{{ message }}</p>
+            </div>
+
+            <div class="header-actions">
+                <a class="btn btn-primary" href="{{ url_for('index') }}">Go to Dashboard</a>
+                <a class="btn btn-secondary" href="{{ url_for('login_page') }}">Login Page</a>
+            </div>
+        </section>
+    </main>
+</body>
+</html>
