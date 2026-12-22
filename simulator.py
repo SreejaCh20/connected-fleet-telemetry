@@ -9,6 +9,7 @@ import argparse
 import math
 import random
 import sqlite3
+import threading
 import time
 from collections.abc import Iterator
 from datetime import datetime, timezone
@@ -29,6 +30,19 @@ USAGE_MIN = 0.0
 MAX_ELAPSED_STEP_SECONDS = 300.0
 
 PROFILES = ("healthy", "thermal_fault", "battery_fault")
+
+_sim_lock = threading.Lock()
+_cycle_lock = threading.Lock()
+_stop_event = threading.Event()
+_sim_thread: threading.Thread | None = None
+_sim_state: dict[str, object] = {
+    "interval_seconds": DEFAULT_INTERVAL_SECONDS,
+    "started_at": None,
+    "last_run_at": None,
+    "last_stored_count": 0,
+    "cycles_completed": 0,
+    "last_error": None,
+}
 
 
 def fault_profile(vehicle_id: str) -> str:
@@ -190,6 +204,198 @@ def run_continuously(interval_seconds: float = DEFAULT_INTERVAL_SECONDS) -> None
     finally:
         # Explicitly close the generator so resources stop cleanly on exit.
         stream.close()
+
+
+def run_single_cycle_with_updates(evaluate_and_alert: bool = True) -> dict:
+    """Run one telemetry cycle and optionally evaluate health scores and alerts.
+
+    Reuses ``simulate_all_vehicles()`` (which pulls readings lazily from
+    ``telemetry_generator()``), ``health_calculator`` for scoring, and
+    ``alert_service`` for fault alert creation.
+    """
+    with _cycle_lock:
+        stored = simulate_all_vehicles()
+        evaluated_count = 0
+        alerts_created = 0
+        errors: list[str] = []
+
+        if evaluate_and_alert and stored:
+            import alert_service
+            import health_calculator
+
+            for reading in stored:
+                vehicle_id = reading["vehicle_id"]
+                try:
+                    result = health_calculator.evaluate_vehicle_health(vehicle_id)
+                    if result.get("health_score") is not None:
+                        health_calculator.save_health_score(result)
+                        evaluated_count += 1
+                    alerts_created += len(alert_service.generate_alerts_for_result(result))
+                except (sqlite3.Error, ValueError) as exc:
+                    errors.append(f"{vehicle_id}: {exc}")
+                    print(f"Could not evaluate/alert {vehicle_id}: {exc}")
+
+        last_run_at = _utc_timestamp_str()
+        cycle_error = "; ".join(errors) if errors else None
+        with _sim_lock:
+            _sim_state["cycles_completed"] = int(_sim_state["cycles_completed"]) + 1
+            _sim_state["last_stored_count"] = len(stored)
+            _sim_state["last_run_at"] = last_run_at
+            _sim_state["last_error"] = cycle_error
+
+        return {
+            "stored_count": len(stored),
+            "evaluated_count": evaluated_count,
+            "alerts_created": alerts_created,
+            "readings": stored,
+            "last_run_at": last_run_at,
+            "error": cycle_error,
+        }
+
+
+def get_simulation_status() -> dict:
+    """Return thread-safe simulator status and latest readings for active vehicles."""
+    with _sim_lock:
+        running = _sim_thread is not None and _sim_thread.is_alive()
+        snapshot = {
+            "running": running,
+            "interval_seconds": float(_sim_state["interval_seconds"]),
+            "started_at": _sim_state["started_at"],
+            "last_run_at": _sim_state["last_run_at"],
+            "last_stored_count": int(_sim_state["last_stored_count"]),
+            "cycles_completed": int(_sim_state["cycles_completed"]),
+            "last_error": _sim_state["last_error"],
+        }
+
+    active_vehicle_count = 0
+    latest_readings: list[dict] = []
+    try:
+        active_vehicles = _load_active_vehicles()
+        active_vehicle_count = len(active_vehicles)
+        for vehicle in active_vehicles:
+            vehicle_id = str(vehicle["vehicle_id"]).strip()
+            if not vehicle_id:
+                continue
+            latest = _latest_telemetry(vehicle_id)
+            if latest is None:
+                continue
+            latest_readings.append(
+                {
+                    "vehicle_id": vehicle_id,
+                    "vehicle_model": vehicle["vehicle_model"],
+                    "profile": fault_profile(vehicle_id),
+                    "engine_temperature": latest.get("engine_temperature"),
+                    "engine_health": latest.get("engine_health"),
+                    "battery_voltage": latest.get("battery_voltage"),
+                    "usage_hours": latest.get("usage_hours"),
+                    "recorded_at": latest.get("recorded_at"),
+                }
+            )
+    except sqlite3.Error as exc:
+        snapshot["last_error"] = str(exc)
+
+    snapshot["active_vehicle_count"] = active_vehicle_count
+    snapshot["latest_readings"] = latest_readings
+    return snapshot
+
+
+def _background_loop(interval_seconds: float, evaluate_and_alert: bool) -> None:
+    """Single background worker loop controlled by ``_stop_event``."""
+    global _sim_thread
+    current_thread = threading.current_thread()
+    try:
+        while not _stop_event.is_set():
+            try:
+                run_single_cycle_with_updates(evaluate_and_alert=evaluate_and_alert)
+            except Exception as exc:
+                error_text = f"Background simulation cycle error: {exc}"
+                print(error_text)
+                with _sim_lock:
+                    _sim_state["last_error"] = error_text
+            if _stop_event.wait(interval_seconds):
+                break
+    finally:
+        with _sim_lock:
+            if _sim_thread is current_thread:
+                _sim_thread = None
+                _sim_state["started_at"] = None
+
+
+def start_background_simulation(
+    interval_seconds: float = DEFAULT_INTERVAL_SECONDS,
+    evaluate_and_alert: bool = True,
+) -> dict:
+    """Start the single-instance background simulation thread.
+
+    If a simulation thread is already running, no duplicate thread is spawned
+    and ``started`` is returned as ``False``.
+    """
+    global _sim_thread
+    interval = _validate_interval(interval_seconds)
+
+    already_running = False
+    with _sim_lock:
+        if _sim_thread is not None and _sim_thread.is_alive():
+            already_running = True
+        else:
+            _stop_event.clear()
+            _sim_state["interval_seconds"] = interval
+            _sim_state["started_at"] = _utc_timestamp_str()
+            _sim_state["last_error"] = None
+            worker = threading.Thread(
+                target=_background_loop,
+                args=(interval, evaluate_and_alert),
+                name="fleet-telemetry-simulator",
+                daemon=True,
+            )
+            _sim_thread = worker
+            worker.start()
+
+    status = get_simulation_status()
+    if already_running:
+        return {
+            **status,
+            "started": False,
+            "message": "Simulation is already running.",
+        }
+    return {
+        **status,
+        "started": True,
+        "message": f"Simulation started (interval: {interval:g}s).",
+    }
+
+
+def stop_background_simulation(timeout: float = 5.0) -> dict:
+    """Signal the background simulation thread to stop and wait for exit."""
+    global _sim_thread
+    with _sim_lock:
+        worker = _sim_thread
+        was_running = worker is not None and worker.is_alive()
+        _stop_event.set()
+
+    if worker is not None and worker.is_alive() and worker is not threading.current_thread():
+        worker.join(timeout=timeout)
+
+    with _sim_lock:
+        still_running = worker is not None and worker.is_alive()
+        if _sim_thread is worker and not still_running:
+            _sim_thread = None
+            _sim_state["started_at"] = None
+
+    stopped = was_running and not still_running
+    if stopped:
+        message = "Simulation stopped."
+    elif still_running:
+        message = f"Simulation stop timed out after {timeout:g}s; worker thread is still running."
+    else:
+        message = "Simulation is not running."
+
+    status = get_simulation_status()
+    return {
+        **status,
+        "stopped": stopped,
+        "message": message,
+    }
 
 
 def _validate_interval(interval_seconds: float) -> float:
@@ -420,6 +626,10 @@ def _parse_timestamp(value: object) -> datetime | None:
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _utc_timestamp_str() -> str:
+    return _utc_now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _print_reading(reading: dict, vehicle_model: str | None) -> None:

@@ -6,7 +6,7 @@ import io
 import os
 import secrets
 import sqlite3
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import urlparse
 
@@ -1357,6 +1357,47 @@ def get_vehicle_telemetry(vehicle_id: str):
         return jsonify({"error": "Database error", "message": str(exc)}), 500
 
 
+def _parse_utc_timestamp(value: object) -> datetime | None:
+    """Parse a SQLite timestamp string into a timezone-aware UTC datetime."""
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    normalized = text.replace("T", " ").rstrip("Z")
+    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(normalized, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _compute_telemetry_live_status(
+    latest_recorded_at: str | None,
+    freshness_seconds: int = 15,
+) -> dict:
+    """Determine live/stale/inactive status from actual SQLite telemetry timestamps."""
+    parsed = _parse_utc_timestamp(latest_recorded_at)
+    if parsed is None:
+        return {
+            "telemetry_live": False,
+            "telemetry_status": "inactive",
+            "latest_recorded_at": None,
+            "age_seconds": None,
+            "freshness_threshold_seconds": freshness_seconds,
+        }
+    age_seconds = max((datetime.now(timezone.utc) - parsed).total_seconds(), 0.0)
+    is_live = age_seconds <= freshness_seconds
+    return {
+        "telemetry_live": is_live,
+        "telemetry_status": "live" if is_live else "stale",
+        "latest_recorded_at": latest_recorded_at,
+        "age_seconds": round(age_seconds, 2),
+        "freshness_threshold_seconds": freshness_seconds,
+    }
+
+
 @app.route("/api/telemetry/trends", methods=["GET"])
 @login_required
 def get_telemetry_trends():
@@ -1423,7 +1464,20 @@ def get_telemetry_trends():
             mode = "fleet"
 
         ordered = [_row_to_dict(r) for r in reversed(rows)]
-        sim_status = simulator.get_simulation_status()
+
+        # Derive live/stale/inactive status purely from actual SQLite telemetry
+        # timestamps (no dependency on simulator background-thread helpers).
+        if vehicle_id:
+            latest_ts_row = fetch_one(
+                "SELECT MAX(recorded_at) AS latest_at FROM telemetry WHERE vehicle_id = ?",
+                (vehicle_id,),
+            )
+        else:
+            latest_ts_row = fetch_one(
+                "SELECT MAX(recorded_at) AS latest_at FROM telemetry"
+            )
+        latest_recorded_at = latest_ts_row["latest_at"] if latest_ts_row else None
+        live_status = _compute_telemetry_live_status(latest_recorded_at, freshness_seconds=15)
 
         # Build alert distribution from actual SQLite alert records.
         # Filter to the selected vehicle when specified; deduplicate Open alerts
@@ -1488,7 +1542,8 @@ def get_telemetry_trends():
                     "count": len(ordered),
                     "points": ordered,
                     "alert_distribution": alert_distribution,
-                    "simulator_thread_running": bool(sim_status.get("running")),
+                    "simulator_thread_running": live_status["telemetry_live"],
+                    **live_status,
                 }
             ),
             200,
