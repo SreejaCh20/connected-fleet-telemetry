@@ -201,10 +201,10 @@ function initDashboardPage() {
                 : `/api/telemetry/trends?limit=${MAX_TREND_POINTS}`;
 
             const [dashboardRes, healthRes, alertsRes, trendsRes] = await Promise.all([
-                fetch("/api/dashboard"),
-                fetch("/api/health"),
-                fetch("/api/alerts?status=Open"),
-                fetch(trendsUrl),
+                fetch("/api/dashboard", { credentials: "same-origin" }),
+                fetch("/api/health", { credentials: "same-origin" }),
+                fetch("/api/alerts?status=Open", { credentials: "same-origin" }),
+                fetch(trendsUrl, { credentials: "same-origin" }),
             ]);
 
             if (
@@ -215,8 +215,15 @@ function initDashboardPage() {
             ) {
                 return;
             }
-            if (!dashboardRes.ok || !healthRes.ok || !alertsRes.ok || !trendsRes.ok) {
-                throw new Error("One or more dashboard APIs failed.");
+            const failedApis = [
+                ["/api/dashboard", dashboardRes],
+                ["/api/health", healthRes],
+                ["/api/alerts", alertsRes],
+                [trendsUrl.split("?")[0], trendsRes],
+            ].filter(([, res]) => !res.ok);
+            if (failedApis.length > 0) {
+                const details = failedApis.map(([path, res]) => `${path} (HTTP ${res.status})`).join(", ");
+                throw new Error(`Dashboard API error: ${details}`);
             }
 
             const [dashboardData, healthData, alertsData, trendsData] = await Promise.all([
@@ -266,12 +273,18 @@ function initDashboardPage() {
                 })}`;
             }
             hideNotice(notice);
-        } catch (_error) {
+        } catch (error) {
+            console.error("Dashboard update failed:", error);
             setLiveBadge("is-nodata", "OFFLINE");
             if (updatedLabel) {
                 updatedLabel.textContent = "Update failed";
             }
-            showNotice(notice, "Could not load fleet dashboard data. Ensure the Flask server and database are running.", "error");
+            const detail = error && error.message ? ` (${error.message})` : "";
+            showNotice(
+                notice,
+                `Could not load fleet dashboard data${detail}. Ensure the Flask server and database are running.`,
+                "error"
+            );
             if (isManual) {
                 cardsSubtitle.textContent = "Unable to retrieve live telemetry.";
                 healthGrid.innerHTML = '<div class="card empty-state">Dashboard data could not be loaded. Click Refresh Data to retry.</div>';
