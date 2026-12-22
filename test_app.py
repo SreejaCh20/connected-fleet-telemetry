@@ -320,6 +320,58 @@ class FlaskApiIntegrationTests(unittest.TestCase):
             self.assertEqual(err_resp.status_code, 500)
             self.assertEqual(err_resp.get_json()["error"], "Database error")
 
+    def test_telemetry_trends_live_stale_and_empty_status(self) -> None:
+        # 1. Empty telemetry table -> inactive, no crash, existing fields preserved.
+        self.db_execute("DELETE FROM telemetry")
+        empty_resp = self.client.get("/api/telemetry/trends?limit=10")
+        self.assertEqual(empty_resp.status_code, 200)
+        empty_data = empty_resp.get_json()
+        self.assertEqual(empty_data["mode"], "fleet")
+        self.assertIsNone(empty_data["vehicle_id"])
+        self.assertEqual(empty_data["count"], 0)
+        self.assertEqual(empty_data["points"], [])
+        self.assertIn("alert_distribution", empty_data)
+        self.assertFalse(empty_data["simulator_thread_running"])
+        self.assertFalse(empty_data["telemetry_live"])
+        self.assertEqual(empty_data["telemetry_status"], "inactive")
+        self.assertIsNone(empty_data["latest_recorded_at"])
+
+        # 2. Stale telemetry (>15s old) -> stale / not live.
+        self.db_execute(
+            "INSERT INTO vehicles (vehicle_id, vehicle_model, registration_number, status) VALUES (?, ?, ?, ?)",
+            ("VH-TREND", "Trend Truck", "TR01AA0001", "Active"),
+        )
+        self.db_execute(
+            "INSERT INTO telemetry (vehicle_id, engine_temperature, engine_health, battery_voltage, usage_hours, recorded_at) "
+            "VALUES (?, ?, ?, ?, ?, datetime('now', '-120 seconds'))",
+            ("VH-TREND", 92.0, 90.0, 13.8, 120.5),
+        )
+        stale_resp = self.client.get("/api/telemetry/trends?limit=10&vehicle_id=VH-TREND")
+        self.assertEqual(stale_resp.status_code, 200)
+        stale_data = stale_resp.get_json()
+        self.assertEqual(stale_data["mode"], "vehicle")
+        self.assertEqual(stale_data["vehicle_id"], "VH-TREND")
+        self.assertEqual(stale_data["count"], 1)
+        self.assertFalse(stale_data["simulator_thread_running"])
+        self.assertFalse(stale_data["telemetry_live"])
+        self.assertEqual(stale_data["telemetry_status"], "stale")
+        self.assertGreater(stale_data["age_seconds"], 15)
+
+        # 3. Fresh telemetry (<=15s old) -> live.
+        self.db_execute(
+            "INSERT INTO telemetry (vehicle_id, engine_temperature, engine_health, battery_voltage, usage_hours, recorded_at) "
+            "VALUES (?, ?, ?, ?, ?, datetime('now', '-2 seconds'))",
+            ("VH-TREND", 94.5, 89.2, 13.7, 120.6),
+        )
+        live_resp = self.client.get("/api/telemetry/trends?limit=10&vehicle_id=VH-TREND")
+        self.assertEqual(live_resp.status_code, 200)
+        live_data = live_resp.get_json()
+        self.assertEqual(live_data["count"], 2)
+        self.assertTrue(live_data["simulator_thread_running"])
+        self.assertTrue(live_data["telemetry_live"])
+        self.assertEqual(live_data["telemetry_status"], "live")
+        self.assertLessEqual(live_data["age_seconds"], 15)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

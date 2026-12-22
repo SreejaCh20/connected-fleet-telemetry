@@ -206,6 +206,136 @@ class SimulatorGeneratorTests(unittest.TestCase):
                         simulator.main()
                     mock_run.assert_called_once_with(30.0)
 
+    def test_background_simulation_lifecycle_and_single_instance(self) -> None:
+        import alert_service
+        import health_calculator
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_db = os.path.join(tmpdir, "test_fleet.db")
+            database.init_db(tmp_db)
+
+            def db_execute(q, p=()):
+                return database.execute_query(q, p, db_path=tmp_db)
+
+            def db_all(q, p=()):
+                return database.fetch_all(q, p, db_path=tmp_db)
+
+            def db_one(q, p=()):
+                return database.fetch_one(q, p, db_path=tmp_db)
+
+            db_execute(
+                "INSERT INTO vehicles (vehicle_id, vehicle_model, registration_number, status) "
+                "VALUES (?, ?, ?, ?)",
+                ("BG-001", "Tata Prima", "TS01BG0001", "Active"),
+            )
+            db_execute(
+                "INSERT INTO vehicles (vehicle_id, vehicle_model, registration_number, status) "
+                "VALUES (?, ?, ?, ?)",
+                ("BG-OFF", "Reserve Unit", "TS01BG0002", "Inactive"),
+            )
+
+            with (
+                mock.patch.object(simulator, "execute_query", side_effect=db_execute),
+                mock.patch.object(simulator, "fetch_all", side_effect=db_all),
+                mock.patch.object(simulator, "fetch_one", side_effect=db_one),
+                mock.patch.object(health_calculator, "execute_query", side_effect=db_execute),
+                mock.patch.object(health_calculator, "fetch_all", side_effect=db_all),
+                mock.patch.object(health_calculator, "fetch_one", side_effect=db_one),
+                mock.patch.object(alert_service, "execute_query", side_effect=db_execute),
+                mock.patch.object(alert_service, "fetch_all", side_effect=db_all),
+                mock.patch.object(alert_service, "fetch_one", side_effect=db_one),
+            ):
+                try:
+                    # Single cycle with health evaluation and alert integration.
+                    outcome = simulator.run_single_cycle_with_updates(evaluate_and_alert=True)
+                    self.assertEqual(outcome["stored_count"], 1)
+                    self.assertEqual(outcome["evaluated_count"], 1)
+                    self.assertIn("alerts_created", outcome)
+                    self.assertIsNotNone(outcome["last_run_at"])
+                    self.assertEqual(db_one("SELECT COUNT(*) AS c FROM telemetry")["c"], 1)
+                    self.assertEqual(db_one("SELECT COUNT(*) AS c FROM health_scores")["c"], 1)
+
+                    status_before = simulator.get_simulation_status()
+                    self.assertFalse(status_before["running"])
+                    self.assertEqual(status_before["active_vehicle_count"], 1)
+                    self.assertEqual(len(status_before["latest_readings"]), 1)
+                    self.assertEqual(status_before["latest_readings"][0]["vehicle_id"], "BG-001")
+                    self.assertEqual(status_before["last_stored_count"], 1)
+
+                    # Starting background simulation succeeds once and blocks duplicate threads.
+                    started = simulator.start_background_simulation(interval_seconds=10.0)
+                    self.assertTrue(started["started"])
+                    self.assertTrue(started["running"])
+                    self.assertEqual(started["interval_seconds"], 10.0)
+                    self.assertIsNotNone(started["started_at"])
+                    first_thread = simulator._sim_thread
+
+                    duplicate = simulator.start_background_simulation(interval_seconds=5.0)
+                    self.assertFalse(duplicate["started"])
+                    self.assertTrue(duplicate["running"])
+                    self.assertEqual(duplicate["interval_seconds"], 10.0)
+                    self.assertIs(simulator._sim_thread, first_thread)
+
+                    # Stopping joins cleanly and is safe to call repeatedly.
+                    stopped = simulator.stop_background_simulation()
+                    self.assertTrue(stopped["stopped"])
+                    self.assertFalse(stopped["running"])
+                    self.assertIsNone(stopped["started_at"])
+
+                    stopped_again = simulator.stop_background_simulation()
+                    self.assertFalse(stopped_again["stopped"])
+                    self.assertFalse(stopped_again["running"])
+                finally:
+                    simulator.stop_background_simulation()
+
+    def test_background_loop_survives_cycle_exception(self) -> None:
+        calls = 0
+
+        def flaky_cycle(evaluate_and_alert: bool = True) -> dict:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("temporary DB lock")
+            simulator._stop_event.set()
+            return {"stored_count": 0, "evaluated_count": 0, "alerts_created": 0}
+
+        try:
+            with (
+                mock.patch.object(simulator, "run_single_cycle_with_updates", side_effect=flaky_cycle),
+                mock.patch.object(simulator, "_load_active_vehicles", return_value=[]),
+            ):
+                simulator._stop_event.clear()
+                simulator._background_loop(interval_seconds=0.01, evaluate_and_alert=True)
+            self.assertEqual(calls, 2)
+        finally:
+            simulator._stop_event.set()
+
+    def test_stop_background_simulation_reports_timeout_when_worker_still_alive(self) -> None:
+        fake_worker = mock.MagicMock()
+        fake_worker.is_alive.return_value = True
+
+        original_thread = simulator._sim_thread
+        original_started_at = simulator._sim_state["started_at"]
+        try:
+            with simulator._sim_lock:
+                simulator._sim_thread = fake_worker
+                simulator._sim_state["started_at"] = "2026-12-22 14:00:00"
+
+            with mock.patch.object(simulator, "_load_active_vehicles", return_value=[]):
+                result = simulator.stop_background_simulation(timeout=0.05)
+
+            fake_worker.join.assert_called_once_with(timeout=0.05)
+            self.assertFalse(result["stopped"])
+            self.assertTrue(result["running"])
+            self.assertEqual(result["started_at"], "2026-12-22 14:00:00")
+            self.assertIn("timed out", result["message"].lower())
+            self.assertIn("still running", result["message"].lower())
+        finally:
+            with simulator._sim_lock:
+                simulator._sim_thread = original_thread
+                simulator._sim_state["started_at"] = original_started_at
+            simulator._stop_event.set()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -204,9 +204,35 @@ class CompleteProjectTests(unittest.TestCase):
         # Fleet Manager has full Simulation Management access (200), matching Admin.
         mgr_headers = {"X-CSRF-Token": self.mgr_csrf}
         self.assertEqual(self.mgr_client.get("/simulation").status_code, 200)
-        self.assertEqual(self.mgr_client.get("/api/simulation/status").status_code, 200)
-        self.assertEqual(self.mgr_client.post("/api/simulation/start", headers=mgr_headers, json={"interval_seconds": 10}).status_code, 200)
-        self.assertEqual(self.mgr_client.post("/api/simulation/stop", headers=mgr_headers).status_code, 200)
+        sim_status_resp = self.mgr_client.get("/api/simulation/status")
+        self.assertEqual(sim_status_resp.status_code, 200)
+        sim_status_data = sim_status_resp.get_json()
+        for key in (
+            "running",
+            "interval_seconds",
+            "started_at",
+            "active_vehicle_count",
+            "cycles_completed",
+            "last_stored_count",
+            "latest_readings",
+        ):
+            self.assertIn(key, sim_status_data)
+
+        first_start = self.mgr_client.post("/api/simulation/start", headers=mgr_headers, json={"interval_seconds": 10})
+        self.assertEqual(first_start.status_code, 200)
+        self.assertTrue(first_start.get_json()["started"])
+        self.assertTrue(first_start.get_json()["running"])
+
+        dup_start = self.mgr_client.post("/api/simulation/start", headers=mgr_headers, json={"interval_seconds": 5})
+        self.assertEqual(dup_start.status_code, 200)
+        self.assertFalse(dup_start.get_json()["started"])
+        self.assertTrue(dup_start.get_json()["running"])
+
+        stop_resp = self.mgr_client.post("/api/simulation/stop", headers=mgr_headers)
+        self.assertEqual(stop_resp.status_code, 200)
+        self.assertTrue(stop_resp.get_json()["stopped"])
+        self.assertFalse(stop_resp.get_json()["running"])
+
         self.assertEqual(self.mgr_client.post("/api/simulation/run-once", headers=mgr_headers).status_code, 200)
 
     def test_alerts_include_vehicle_model_and_support_severity_search(self) -> None:
