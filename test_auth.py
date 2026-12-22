@@ -345,6 +345,42 @@ class AuthAndRbacTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/driver/my-vehicle").status_code, 401)
         self.assertEqual(self.client.get("/api/vehicles").status_code, 401)
 
+    def test_admin_dashboard_session_survives_transient_db_error_and_secret_key_persists(self) -> None:
+        import sqlite3
+
+        login_resp, _ = self._login("admin@fleet.test", "Admin!Password1")
+        self.assertEqual(login_resp.status_code, 302)
+        self.assertEqual(login_resp.headers["Location"], "/")
+
+        # Authenticated Admin can call all four dashboard polling endpoints.
+        for endpoint in (
+            "/api/dashboard",
+            "/api/health",
+            "/api/alerts?status=Open",
+            "/api/telemetry/trends?limit=30",
+        ):
+            self.assertEqual(self.client.get(endpoint).status_code, 200, endpoint)
+
+        # Transient SQLite error during session lookup returns 503 and preserves session.
+        with mock.patch.object(
+            auth_service,
+            "get_user_by_id",
+            side_effect=sqlite3.OperationalError("database is locked"),
+        ):
+            transient_resp = self.client.get("/api/dashboard")
+            self.assertEqual(transient_resp.status_code, 503)
+
+        # Next request with the same cookie must still be authenticated (not 401).
+        recovered_resp = self.client.get("/api/dashboard")
+        self.assertEqual(recovered_resp.status_code, 200)
+
+        # Persisted SECRET_KEY stays identical across calls when env var is unset.
+        with mock.patch.dict(os.environ, {"FLASK_SECRET_KEY": ""}, clear=False):
+            key1 = app_module._load_or_create_secret_key()
+            key2 = app_module._load_or_create_secret_key()
+        self.assertEqual(key1, key2)
+        self.assertGreaterEqual(len(key1), 32)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -35,8 +35,39 @@ _VEHICLE_COLUMNS = (
     "manufacturer, vehicle_type, fuel_type, manufacturing_year, description, created_at"
 )
 
+def _load_or_create_secret_key() -> str:
+    """Return FLASK_SECRET_KEY or persist a generated key across server restarts."""
+    env_key = os.environ.get("FLASK_SECRET_KEY", "").strip()
+    if env_key:
+        return env_key
+
+    key_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+    key_path = os.path.join(key_dir, ".flask_secret_key")
+    try:
+        if os.path.isfile(key_path):
+            with open(key_path, "r", encoding="utf-8") as fh:
+                existing = fh.read().strip()
+            if len(existing) >= 32:
+                return existing
+    except OSError:
+        pass
+
+    generated = secrets.token_hex(32)
+    try:
+        os.makedirs(key_dir, exist_ok=True)
+        with open(key_path, "w", encoding="utf-8") as fh:
+            fh.write(generated)
+        try:
+            os.chmod(key_path, 0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+    return generated
+
+
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
+app.config["SECRET_KEY"] = _load_or_create_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("FLASK_COOKIE_SECURE", "").lower() in (
@@ -153,14 +184,33 @@ def _driver_vehicle_guard(requested_vehicle_id: str):
 def load_authenticated_user():
     """Load the logged-in user and invalidate sessions for inactive accounts."""
     g.user = None
+    if request.endpoint == "static":
+        return None
     user_id = session.get("user_id")
     if user_id is None:
         return None
 
     try:
-        user = auth_service.get_user_by_id(int(user_id))
-    except (TypeError, ValueError, sqlite3.Error):
+        parsed_user_id = int(user_id)
+    except (TypeError, ValueError):
         session.clear()
+        return None
+
+    try:
+        user = auth_service.get_user_by_id(parsed_user_id)
+    except sqlite3.Error:
+        # Preserve the session cookie on transient database errors (e.g. locks)
+        # instead of logging the user out and triggering false 401 responses.
+        if _is_api_request():
+            return (
+                jsonify(
+                    {
+                        "error": "Database unavailable",
+                        "message": "Unable to verify your session right now. Please retry.",
+                    }
+                ),
+                503,
+            )
         return None
 
     if user is None or not user["is_active"]:
