@@ -26,7 +26,7 @@ EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PUBLIC_USER_SELECT = """
     SELECT u.id, u.full_name, u.email, u.role, u.assigned_vehicle_id,
            v.vehicle_model AS assigned_vehicle_model,
-           u.created_at, u.is_active
+           u.created_at, u.is_active, u.profile_photo
     FROM users u
     LEFT JOIN vehicles v ON u.assigned_vehicle_id = v.vehicle_id
 """
@@ -414,6 +414,93 @@ def update_user_profile(
     return updated
 
 
+def update_user_full_name(user_id: int, full_name: str) -> dict:
+    """Update only a user's display name (leaves email, role, password, and vehicle intact)."""
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id < 1:
+        raise ValueError("Invalid user ID.")
+    cleaned_name = validate_full_name(full_name)
+
+    existing = get_user_by_id(user_id)
+    if existing is None:
+        raise LookupError(f"User #{user_id} was not found.")
+
+    execute_query(
+        "UPDATE users SET full_name = ? WHERE id = ?",
+        (cleaned_name, user_id),
+    )
+    updated = get_user_by_id(user_id)
+    if updated is None:
+        raise sqlite3.Error("Updated user could not be loaded.")
+    return updated
+
+
+def update_user_photo(
+    user_id: int,
+    photo_filename: str | None,
+) -> tuple[dict, str | None]:
+    """Set or clear a user's profile photo filename and return ``(user, previous_filename)``."""
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id < 1:
+        raise ValueError("Invalid user ID.")
+
+    existing = get_user_by_id(user_id)
+    if existing is None:
+        raise LookupError(f"User #{user_id} was not found.")
+
+    previous = existing.get("profile_photo")
+    cleaned_photo = photo_filename.strip() if isinstance(photo_filename, str) and photo_filename.strip() else None
+
+    execute_query(
+        "UPDATE users SET profile_photo = ? WHERE id = ?",
+        (cleaned_photo, user_id),
+    )
+    updated = get_user_by_id(user_id)
+    if updated is None:
+        raise sqlite3.Error("Updated user could not be loaded.")
+    return updated, previous
+
+
+def change_user_password(
+    user_id: int,
+    current_password: str,
+    new_password: str,
+    confirm_password: str,
+) -> dict:
+    """Verify the current password and securely update a user's password hash."""
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id < 1:
+        raise ValueError("Invalid user ID.")
+    if not isinstance(current_password, str) or not current_password:
+        raise ValueError("Current password is required.")
+    if not isinstance(new_password, str) or not new_password:
+        raise ValueError("New password is required.")
+    if new_password != confirm_password:
+        raise ValueError("New password and confirm password do not match.")
+
+    row = fetch_one(
+        "SELECT id, password_hash, is_active FROM users WHERE id = ?",
+        (user_id,),
+    )
+    if row is None:
+        raise LookupError(f"User #{user_id} was not found.")
+    if int(row["is_active"]) != 1:
+        raise ValueError("Deactivated accounts cannot change their password.")
+    if not check_password_hash(row["password_hash"], current_password):
+        raise ValueError("Current password is incorrect.")
+
+    validated = validate_password(new_password)
+    if check_password_hash(row["password_hash"], validated):
+        raise ValueError("New password must be different from your current password.")
+
+    new_hash = generate_password_hash(validated)
+    execute_query(
+        "UPDATE users SET password_hash = ? WHERE id = ?",
+        (new_hash, user_id),
+    )
+    updated = get_user_by_id(user_id)
+    if updated is None:
+        raise sqlite3.Error("Updated user could not be loaded.")
+    return updated
+
+
 def create_admin_from_env() -> dict | None:
     """Create an initial admin account from environment variables if all are set."""
     full_name = os.environ.get("ADMIN_FULL_NAME", "").strip()
@@ -436,16 +523,24 @@ def create_admin_from_env() -> dict | None:
 
 def _sanitize_user_row(row: sqlite3.Row) -> dict:
     """Convert a DB user row into a safe public dict without password_hash."""
+    email = str(row["email"] or "")
+    username = email.split("@", 1)[0] if "@" in email else email
+    row_keys = set(row.keys())
+    photo = row["profile_photo"] if "profile_photo" in row_keys else None
+    photo_name = str(photo).strip() if photo else None
     return {
         "id": int(row["id"]),
         "full_name": row["full_name"],
-        "email": row["email"],
+        "email": email,
+        "username": username,
         "role": row["role"],
         "role_label": role_label(row["role"]),
         "assigned_vehicle_id": row["assigned_vehicle_id"],
         "assigned_vehicle_model": row["assigned_vehicle_model"],
         "created_at": row["created_at"],
         "is_active": bool(int(row["is_active"])),
+        "profile_photo": photo_name,
+        "profile_photo_url": f"/static/uploads/avatars/{photo_name}" if photo_name else None,
     }
 
 

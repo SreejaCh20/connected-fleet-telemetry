@@ -410,6 +410,149 @@ class AuthAndRbacTests(unittest.TestCase):
         self.assertEqual(key1, key2)
         self.assertGreaterEqual(len(key1), 32)
 
+    def test_my_profile_view_edit_photo_and_password_change(self) -> None:
+        import io
+
+        # Unauthenticated users are blocked from /profile and /api/profile.
+        self.assertEqual(self.client.get("/profile", follow_redirects=False).status_code, 302)
+        self.assertEqual(self.client.get("/api/profile").status_code, 401)
+
+        # Create a Driver assigned to CF-1001 and sign in.
+        auth_service.create_user(
+            full_name="Arjun Driver",
+            email="arjun.profile@fleet.test",
+            password="Initial!Pass1",
+            role=auth_service.ROLE_DRIVER,
+            assigned_vehicle_id="CF-1001",
+        )
+        self._login("arjun.profile@fleet.test", "Initial!Pass1")
+
+        # Profile page renders real DB data and sidebar link; no password_hash exposed.
+        page_resp = self.client.get("/profile")
+        self.assertEqual(page_resp.status_code, 200)
+        page_html = page_resp.get_data(as_text=True)
+        csrf = _extract_csrf(page_html)
+        headers = {"X-CSRF-Token": csrf}
+        self.assertIn("Arjun Driver", page_html)
+        self.assertIn("arjun.profile@fleet.test", page_html)
+        self.assertIn("arjun.profile", page_html)
+        self.assertIn("CF-1001", page_html)
+        self.assertIn("My Profile", page_html)
+
+        api_user = self.client.get("/api/profile").get_json()["user"]
+        self.assertEqual(api_user["username"], "arjun.profile")
+        self.assertEqual(api_user["role"], "driver")
+        self.assertEqual(api_user["assigned_vehicle_id"], "CF-1001")
+        self.assertNotIn("password_hash", api_user)
+        self.assertIsNotNone(api_user["created_at"])
+
+        # Editing name succeeds; tampered role/email/vehicle fields are ignored.
+        upd = self.client.post(
+            "/api/profile",
+            headers=headers,
+            json={
+                "full_name": "Arjun Kumar",
+                "role": "admin",
+                "email": "hacked@fleet.test",
+                "assigned_vehicle_id": "CF-1002",
+            },
+        )
+        self.assertEqual(upd.status_code, 200)
+        updated_user = upd.get_json()["user"]
+        self.assertEqual(updated_user["full_name"], "Arjun Kumar")
+        self.assertEqual(updated_user["role"], "driver")
+        self.assertEqual(updated_user["email"], "arjun.profile@fleet.test")
+        self.assertEqual(updated_user["assigned_vehicle_id"], "CF-1001")
+
+        # Profile photo upload validates real image bytes and removes cleanly.
+        avatar_dir = os.path.join(self.tmpdir.name, "avatars")
+        with mock.patch.object(app_module, "AVATAR_UPLOAD_DIR", avatar_dir):
+            bad_ext = self.client.post(
+                "/api/profile/photo",
+                headers=headers,
+                data={"photo": (io.BytesIO(b"not an image"), "evil.txt")},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(bad_ext.status_code, 400)
+
+            spoofed = self.client.post(
+                "/api/profile/photo",
+                headers=headers,
+                data={"photo": (io.BytesIO(b"not a real png"), "fake.png")},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(spoofed.status_code, 400)
+
+            png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+            good_up = self.client.post(
+                "/api/profile/photo",
+                headers=headers,
+                data={"photo": (io.BytesIO(png_bytes), "me.png")},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(good_up.status_code, 200)
+            saved_photo = good_up.get_json()["user"]["profile_photo"]
+            self.assertIsNotNone(saved_photo)
+            self.assertTrue(os.path.isfile(os.path.join(avatar_dir, saved_photo)))
+
+            removed = self.client.delete("/api/profile/photo", headers=headers)
+            self.assertEqual(removed.status_code, 200)
+            self.assertIsNone(removed.get_json()["user"]["profile_photo"])
+            self.assertFalse(os.path.exists(os.path.join(avatar_dir, saved_photo)))
+
+        # Password change enforces current password, strength, and updates hash.
+        self.assertEqual(
+            self.client.post(
+                "/api/profile/password",
+                headers=headers,
+                json={
+                    "current_password": "Wrong!Password1",
+                    "new_password": "NewStrong!Pass2",
+                    "confirm_password": "NewStrong!Pass2",
+                },
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/profile/password",
+                headers=headers,
+                json={
+                    "current_password": "Initial!Pass1",
+                    "new_password": "weak",
+                    "confirm_password": "weak",
+                },
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/profile/password",
+                headers=headers,
+                json={
+                    "current_password": "Initial!Pass1",
+                    "new_password": "Initial!Pass1",
+                    "confirm_password": "Initial!Pass1",
+                },
+            ).status_code,
+            400,
+        )
+        pw_ok = self.client.post(
+            "/api/profile/password",
+            headers=headers,
+            json={
+                "current_password": "Initial!Pass1",
+                "new_password": "NewStrong!Pass2",
+                "confirm_password": "NewStrong!Pass2",
+            },
+        )
+        self.assertEqual(pw_ok.status_code, 200)
+        self.assertIn("csrf_token", pw_ok.get_json())
+
+        # Old password rejected, new password authenticates cleanly.
+        self.assertIsNone(auth_service.authenticate_user("arjun.profile@fleet.test", "Initial!Pass1")[0])
+        self.assertIsNotNone(auth_service.authenticate_user("arjun.profile@fleet.test", "NewStrong!Pass2")[0])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
