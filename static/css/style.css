@@ -2359,3 +2359,459 @@ h3 {
         animation: none;
     }
 }
+
+/* --------------------------------------------------------------------------
+ * Public Landing Page & Auth Navigation Refinement
+ * Scoped ONLY to landing.html, login.html, and signup.html
+ * -------------------------------------------------------------------------- */
+
+.landing-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    padding: clamp(88px, 10vh, 112px) clamp(24px, 5vw, 68px) clamp(48px, 8vh, 80px);
+}
+
+.landing-overlay {
+    background:
+        radial-gradient(ellipse 760px 460px at 50% 50%, rgba(10, 12, 11, 0.56) 0%, rgba(10, 12, 11, 0.36) 55%, rgba(10, 12, 11, 0.72) 100%),
+        linear-gradient(180deg, rgba(10, 12, 11, 0.58) 0%, rgba(10, 12, 11, 0.22) 48%, rgba(10, 12, 11, 0.72) 100%);
+}
+
+.landing-topbar {
+    position: fixed;
+    top: 24px;
+    right: 32px;
+    left: auto;
+    z-index: 9999;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    width: auto;
+}
+
+.landing-header {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.landing-header-right {
+    justify-content: flex-end;
+}
+
+.landing-header-fixed {
+    position: fixed;
+    top: clamp(18px, 2.6vw, 30px);
+    right: clamp(20px, 4vw, 52px);
+    z-index: 10;
+    justify-content: flex-end;
+}
+
+.landing-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    text-decoration: none;
+    color: var(--accent-ivory);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.landing-brand:hover {
+    opacity: 0.92;
+    transform: translateY(-1px);
+}
+
+.landing-brand-name {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    letter-spacing: 0.02em;
+    color: var(--accent-ivory);
+}
+
+.landing-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.landing-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 22px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform 0.22s ease, background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease, color 0.22s ease;
+}
+
+.landing-btn-ghost {
+    color: var(--accent-ivory);
+    background: rgba(21, 26, 24, 0.62);
+    border: 1px solid rgba(233, 213, 181, 0.28);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+.landing-btn-ghost:hover {
+    color: var(--accent-ivory);
+    border-color: rgba(199, 125, 69, 0.72);
+    background: rgba(32, 37, 34, 0.84);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+}
+
+.landing-btn-primary {
+    color: #101312;
+    background: linear-gradient(135deg, #D9925A 0%, #C77D45 100%);
+    border: 1px solid rgba(233, 213, 181, 0.35);
+    box-shadow: 0 10px 26px rgba(199, 125, 69, 0.28);
+}
+
+.landing-btn-primary:hover {
+    color: #101312;
+    background: linear-gradient(135deg, #E2A06B 0%, #CF874E 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 14px 32px rgba(199, 125, 69, 0.4);
+}
+
+.landing-btn:focus-visible,
+.auth-back-link:focus-visible {
+    outline: 2px solid var(--accent-copper);
+    outline-offset: 3px;
+}
+
+.landing-hero {
+    position: relative;
+    z-index: 3;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 0 12px;
+}
+
+.landing-hero-centered {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    transform: translateY(-2vh);
+}
+
+.landing-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(2.65rem, 5.4vw, 4.55rem);
+    font-weight: 400;
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+    color: var(--accent-ivory);
+    text-shadow: 0 12px 36px rgba(0, 0, 0, 0.78);
+}
+
+.landing-rule {
+    width: 68px;
+    margin: 22px auto 18px;
+}
+
+.landing-subtitle {
+    margin: 0 0 18px;
+    font-size: clamp(0.78rem, 1.05vw, 0.92rem);
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent-copper);
+    text-shadow: 0 6px 20px rgba(0, 0, 0, 0.8);
+}
+
+.landing-description {
+    margin: 0 auto;
+    max-width: 600px;
+    font-size: clamp(1rem, 1.3vw, 1.14rem);
+    line-height: 1.72;
+    color: #EAE5DA;
+    text-shadow: 0 6px 22px rgba(0, 0, 0, 0.84);
+}
+
+/* One-shot subtle entrance animations on landing page (no bounce) */
+@keyframes landingTitlePop {
+    from {
+        opacity: 0;
+        transform: scale(0.935) translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes landingSoftReveal {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.landing-anim-title {
+    opacity: 0;
+    animation: landingTitlePop 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0.06s 1 forwards;
+}
+
+.landing-anim-subtitle {
+    opacity: 0;
+    animation: landingSoftReveal 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.32s 1 forwards;
+}
+
+.landing-anim-desc {
+    opacity: 0;
+    animation: landingSoftReveal 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.56s 1 forwards;
+}
+
+/* Static dark charcoal/graphite background for Login & Signup (no video, no animations) */
+.auth-static-body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #101312;
+    background-image:
+        radial-gradient(ellipse 900px 540px at 50% 0%, rgba(41, 47, 43, 0.42), transparent 70%),
+        linear-gradient(180deg, #151A18 0%, #101312 52%, #0D100F 100%);
+    background-attachment: fixed;
+    color: var(--text-main);
+}
+
+.auth-static-stage {
+    background: transparent;
+}
+
+.auth-static-stage .auth-static-card {
+    background: rgba(24, 29, 26, 0.96);
+    border: 1px solid rgba(233, 213, 181, 0.14);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    animation: none;
+    transition: none;
+}
+
+.auth-static-stage .auth-back-link {
+    background: rgba(24, 29, 26, 0.88);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* Centred standalone Login & Signup card stages (no hero marketing copy) */
+.auth-only-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: clamp(82px, 10vh, 104px) clamp(18px, 4vw, 32px) clamp(32px, 5vh, 48px);
+}
+
+.auth-only-overlay {
+    background:
+        radial-gradient(ellipse 680px 520px at 50% 50%, rgba(10, 12, 11, 0.38) 0%, rgba(10, 12, 11, 0.72) 100%),
+        linear-gradient(180deg, rgba(10, 12, 11, 0.56) 0%, rgba(10, 12, 11, 0.34) 48%, rgba(10, 12, 11, 0.72) 100%);
+}
+
+.auth-only-stage .cinema-card {
+    position: relative;
+    z-index: 3;
+    padding: clamp(30px, 3.2vw, 38px) clamp(26px, 3.2vw, 36px);
+}
+
+.auth-only-stage .auth-static-card {
+    background: rgba(24, 29, 26, 0.96);
+    border: 1px solid rgba(233, 213, 181, 0.14);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    animation: none;
+    transition: none;
+}
+
+.auth-only-stage .cinema-brand {
+    margin-bottom: 18px;
+}
+
+.auth-only-stage .cinema-header {
+    margin-bottom: 20px;
+}
+
+.auth-only-stage .auth-form {
+    gap: 15px;
+}
+
+.auth-only-stage .auth-divider {
+    margin: 20px 0 16px;
+}
+
+/* Auth page top navigation bar & visual balance */
+.auth-stage-with-nav {
+    padding-top: clamp(78px, 9vh, 102px);
+    padding-bottom: clamp(32px, 4.5vh, 52px);
+}
+
+.auth-topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: clamp(16px, 2.2vw, 24px) clamp(20px, 4vw, 52px);
+    pointer-events: none;
+}
+
+.auth-topbar > * {
+    pointer-events: auto;
+}
+
+.auth-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--accent-ivory);
+    text-decoration: none;
+    background: rgba(21, 26, 24, 0.62);
+    border: 1px solid rgba(233, 213, 181, 0.22);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.auth-back-link svg {
+    width: 15px;
+    height: 15px;
+    transition: transform 0.2s ease;
+}
+
+.auth-back-link:hover {
+    color: var(--accent-ivory);
+    border-color: rgba(199, 125, 69, 0.72);
+    background: rgba(32, 37, 34, 0.84);
+    transform: translateY(-1px);
+}
+
+.auth-back-link:hover svg {
+    transform: translateX(-2px);
+}
+
+.auth-topbar-cta {
+    min-height: 38px;
+    padding: 0 18px;
+    font-size: 0.76rem;
+}
+
+.auth-stage-with-nav .cinema-card {
+    padding: clamp(28px, 3vw, 36px) clamp(26px, 3vw, 34px);
+    gap: 2px;
+}
+
+.auth-stage-with-nav .cinema-brand {
+    margin-bottom: 18px;
+}
+
+.auth-stage-with-nav .cinema-header {
+    margin-bottom: 20px;
+}
+
+.auth-stage-with-nav .auth-form {
+    gap: 15px;
+}
+
+.auth-stage-with-nav .auth-divider {
+    margin: 20px 0 16px;
+}
+
+@media (max-width: 920px) {
+    .auth-stage-with-nav {
+        padding-top: 86px;
+    }
+
+    .auth-topbar {
+        position: absolute;
+    }
+}
+
+@media (max-width: 600px) {
+    .landing-topbar {
+        top: 16px;
+        right: 16px;
+        gap: 8px;
+    }
+
+    .landing-stage {
+        padding: 18px 18px 40px;
+    }
+
+    .landing-header {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .landing-brand-name {
+        font-size: 0.96rem;
+    }
+
+    .landing-btn {
+        min-height: 36px;
+        padding: 0 15px;
+        font-size: 0.74rem;
+    }
+
+    .landing-hero {
+        padding-bottom: 12px;
+    }
+
+    .landing-title {
+        font-size: clamp(2rem, 8.8vw, 2.75rem);
+    }
+
+    .landing-description {
+        font-size: 0.94rem;
+        line-height: 1.62;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .landing-anim-title,
+    .landing-anim-subtitle,
+    .landing-anim-desc {
+        opacity: 1;
+        transform: none;
+        animation: none;
+    }
+
+    .landing-btn,
+    .landing-brand,
+    .auth-back-link,
+    .auth-back-link svg {
+        transition: none;
+    }
+}

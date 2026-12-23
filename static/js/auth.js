@@ -1,19 +1,4 @@
 document.addEventListener("DOMContentLoaded", () => {
-    // Handle background highway video gracefully (respects prefers-reduced-motion).
-    const bgVideo = document.getElementById("fleet-bg-video");
-    if (bgVideo) {
-        const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (reduceMotion) {
-            bgVideo.pause();
-        } else {
-            bgVideo.muted = true;
-            const playPromise = bgVideo.play?.();
-            if (playPromise && typeof playPromise.catch === "function") {
-                playPromise.catch(() => {});
-            }
-        }
-    }
-
     // Eye / eye-off password visibility toggles on login and signup forms.
     document.querySelectorAll("[data-toggle-password]").forEach((button) => {
         button.addEventListener("click", () => {

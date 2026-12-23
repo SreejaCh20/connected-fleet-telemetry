@@ -553,9 +553,10 @@ def logout():
 
 
 @app.route("/", methods=["GET"])
-@login_required
 def index():
-    """Render the fleet dashboard (Drivers redirect to their dedicated My Vehicle dashboard)."""
+    """Render the public landing page when signed out, or the role dashboard when authenticated."""
+    if g.user is None:
+        return render_template("landing.html")
     if g.user["role"] == auth_service.ROLE_DRIVER:
         return redirect(url_for("driver_dashboard_page"))
     return render_template("index.html")
