@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>My Profile · Connected Fleet Telemetry</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=15">
+</head>
+<body data-page="profile" data-user-role="{{ current_user.role if current_user else '' }}">
+    <div class="app-shell">
+        {% set active_nav = 'profile' %}
+        {% include '_sidebar.html' %}
+
+        <main class="main-content">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">Account Settings</p>
+                    <h1>My Profile</h1>
+                    <p class="lede">View your account details, update your profile name or photo, and manage your password.</p>
+                </div>
+                <div class="header-actions">
+                    <span class="role-badge is-{{ current_user.role }}">{{ current_user.role_label }}</span>
+                    <span class="status-pill {{ 'is-active' if current_user.is_active else 'is-inactive' }}">
+                        {{ 'Active' if current_user.is_active else 'Inactive' }}
+                    </span>
+                </div>
+            </header>
+
+            <!-- Hero Identity Card -->
+            <section class="card profile-hero-card" aria-label="Account summary">
+                <div class="profile-hero-main">
+                    <div class="profile-avatar-frame" id="profile-avatar-frame">
+                        {% if current_user.profile_photo_url %}
+                        <img id="profile-avatar-img" src="{{ current_user.profile_photo_url }}" alt="{{ current_user.full_name }}">
+                        <span id="profile-avatar-initial" hidden>{{ (current_user.full_name or 'U')[:1]|upper }}</span>
+                        {% else %}
+                        <img id="profile-avatar-img" src="" alt="{{ current_user.full_name }}" hidden>
+                        <span id="profile-avatar-initial">{{ (current_user.full_name or 'U')[:1]|upper }}</span>
+                        {% endif %}
+                    </div>
+
+                    <div class="profile-hero-meta">
+                        <h2 id="profile-hero-name" class="profile-hero-name">{{ current_user.full_name }}</h2>
+                        <p class="profile-hero-handle">
+                            <span id="profile-hero-username">@{{ current_user.username }}</span>
+                            <span class="profile-meta-sep" aria-hidden="true">·</span>
+                            <span id="profile-hero-email">{{ current_user.email }}</span>
+                        </p>
+                        <div class="profile-hero-tags">
+                            <span class="role-badge is-{{ current_user.role }}">{{ current_user.role_label }}</span>
+                            {% if current_user.role == 'driver' %}
+                            <span class="status-pill {{ 'is-cyan' if current_user.assigned_vehicle_id else 'is-unknown' }}">
+                                {% if current_user.assigned_vehicle_id %}
+                                Vehicle: {{ current_user.assigned_vehicle_id }}{% if current_user.assigned_vehicle_model %} · {{ current_user.assigned_vehicle_model }}{% endif %}
+                                {% else %}
+                                No vehicle assigned
+                                {% endif %}
+                            </span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="profile-photo-actions">
+                    <input id="profile-photo-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                    <button id="profile-photo-upload-btn" class="btn btn-secondary btn-sm" type="button">Upload Photo</button>
+                    <button
+                        id="profile-photo-remove-btn"
+                        class="btn btn-deactivate btn-sm"
+                        type="button"
+                        {% if not current_user.profile_photo_url %}hidden{% endif %}
+                    >Remove Photo</button>
+                    <span class="profile-photo-hint">PNG, JPG or WEBP · max 2 MB</span>
+                </div>
+            </section>
+
+            <div id="profile-photo-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+            <div class="profile-grid-two">
+                <!-- Editable Profile Information -->
+                <section class="card">
+                    <div class="card-heading">
+                        <h2>Profile Information</h2>
+                        <p class="card-subtitle">Only your display name can be edited here. Contact an Administrator for role or email updates.</p>
+                    </div>
+
+                    <div id="profile-info-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+                    <form id="profile-info-form" class="profile-form" novalidate>
+                        <label class="field">
+                            <span>Full Name</span>
+                            <input
+                                id="profile-full-name"
+                                name="full_name"
+                                type="text"
+                                value="{{ current_user.full_name }}"
+                                minlength="2"
+                                maxlength="120"
+                                autocomplete="name"
+                                required
+                            >
+                        </label>
+
+                        <div class="profile-info-rows">
+                            <div class="profile-info-row">
+                                <span class="profile-info-label">Email Address</span>
+                                <span id="profile-email-display" class="profile-info-value">{{ current_user.email }}</span>
+                            </div>
+                            <div class="profile-info-row">
+                                <span class="profile-info-label">Username</span>
+                                <span id="profile-username-display" class="profile-info-value mono">{{ current_user.username }}</span>
+                            </div>
+                            <div class="profile-info-row">
+                                <span class="profile-info-label">Role</span>
+                                <span class="profile-info-value">
+                                    <span class="role-badge is-{{ current_user.role }}">{{ current_user.role_label }}</span>
+                                </span>
+                            </div>
+                            {% if current_user.role == 'driver' %}
+                            <div class="profile-info-row">
+                                <span class="profile-info-label">Assigned Vehicle</span>
+                                <span class="profile-info-value">
+                                    {% if current_user.assigned_vehicle_id %}
+                                    <a class="auth-link mono" href="{{ url_for('vehicle_detail_page', vehicle_id=current_user.assigned_vehicle_id) }}">{{ current_user.assigned_vehicle_id }}</a>{% if current_user.assigned_vehicle_model %} · {{ current_user.assigned_vehicle_model }}{% endif %}
+                                    {% else %}
+                                    Not assigned yet
+                                    {% endif %}
+                                </span>
+                            </div>
+                            {% endif %}
+                            <div class="profile-info-row">
+                                <span class="profile-info-label">Account Created</span>
+                                <span id="profile-created-at" class="profile-info-value tabular" data-utc="{{ current_user.created_at or '' }}">
+                                    {{ current_user.created_at or 'Unavailable' }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="profile-form-actions">
+                            <button id="profile-save-btn" class="btn btn-primary" type="submit">Save Changes</button>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- Change Password Card -->
+                <section class="card">
+                    <div class="card-heading">
+                        <h2>Change Password</h2>
+                        <p class="card-subtitle">Enter your current password to set a new strong password for your account.</p>
+                    </div>
+
+                    <div id="profile-password-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+                    <form id="profile-password-form" class="profile-form" novalidate>
+                        <label class="field">
+                            <span>Current Password</span>
+                            <div class="password-field">
+                                <input
+                                    id="current-password"
+                                    name="current_password"
+                                    type="password"
+                                    autocomplete="current-password"
+                                    placeholder="Enter current password"
+                                    required
+                                >
+                                <button class="password-toggle password-eye-btn" type="button" data-toggle-password="current-password" aria-label="Show current password" title="Show current password" aria-pressed="false">
+                                    <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                    <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path><line x1="2" y1="2" x2="22" y2="22"></line><path d="M9.9 9.9a3 3 0 0 0 4.24 4.24"></path></svg>
+                                </button>
+                            </div>
+                        </label>
+
+                        <label class="field">
+                            <span>New Password</span>
+                            <div class="password-field">
+                                <input
+                                    id="new-password"
+                                    name="new_password"
+                                    type="password"
+                                    autocomplete="new-password"
+                                    placeholder="Min 8 chars, strong"
+                                    required
+                                >
+                                <button class="password-toggle password-eye-btn" type="button" data-toggle-password="new-password" aria-label="Show new password" title="Show new password" aria-pressed="false">
+                                    <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                    <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path><line x1="2" y1="2" x2="22" y2="22"></line><path d="M9.9 9.9a3 3 0 0 0 4.24 4.24"></path></svg>
+                                </button>
+                            </div>
+                        </label>
+
+                        <label class="field">
+                            <span>Confirm New Password</span>
+                            <div class="password-field">
+                                <input
+                                    id="confirm-password"
+                                    name="confirm_password"
+                                    type="password"
+                                    autocomplete="new-password"
+                                    placeholder="Re-enter new password"
+                                    required
+                                >
+                                <button class="password-toggle password-eye-btn" type="button" data-toggle-password="confirm-password" aria-label="Show confirm password" title="Show confirm password" aria-pressed="false">
+                                    <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                    <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path><line x1="2" y1="2" x2="22" y2="22"></line><path d="M9.9 9.9a3 3 0 0 0 4.24 4.24"></path></svg>
+                                </button>
+                            </div>
+                        </label>
+
+                        <p class="password-hint">
+                            At least 8 characters with uppercase, lowercase, a number, and a special character.
+                        </p>
+
+                        <div class="profile-form-actions">
+                            <button id="profile-password-btn" class="btn btn-primary" type="submit">Update Password</button>
+                        </div>
+                    </form>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=8"></script>
+    <script src="{{ url_for('static', filename='js/profile.js') }}?v=1"></script>
+</body>
+</html>

@@ -4,3 +4,4 @@ __pycache__/
 *.db
 .env
 data/.flask_secret_key
+static/uploads/avatars/

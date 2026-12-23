@@ -195,6 +195,13 @@ def init_db(db_path: str = DB_PATH) -> None:
             conn.commit()
             cursor.execute("PRAGMA foreign_keys = ON;")
 
+        # Safely add optional profile_photo column to existing users tables.
+        user_cols = {
+            row["name"] for row in cursor.execute("PRAGMA table_info(users)").fetchall()
+        }
+        if "profile_photo" not in user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN profile_photo TEXT;")
+
         # Prevent assigning the same vehicle to multiple active Drivers.
         cursor.execute(
             """

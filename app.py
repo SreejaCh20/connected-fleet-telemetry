@@ -624,6 +624,227 @@ def admin_users_page():
     return render_template("admin_users.html")
 
 
+@app.route("/profile", methods=["GET"])
+@login_required
+def profile_page():
+    """Render the logged-in user's own My Profile page."""
+    return render_template("profile.html")
+
+
+# ---------------------------------------------------------------------------
+# Logged-in User Profile API Routes (strictly scoped to g.user["id"])
+# ---------------------------------------------------------------------------
+
+AVATAR_UPLOAD_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "static", "uploads", "avatars"
+)
+ALLOWED_AVATAR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_AVATAR_BYTES = 2 * 1024 * 1024  # 2 MB
+
+
+def _detect_avatar_extension(data: bytes) -> str | None:
+    """Validate uploaded image magic bytes and return a safe file extension."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def _remove_avatar_file(filename: str | None) -> None:
+    """Safely delete a previously stored avatar file inside AVATAR_UPLOAD_DIR."""
+    if not filename:
+        return
+    safe_name = os.path.basename(str(filename).strip())
+    if not safe_name or safe_name != str(filename).strip():
+        return
+    base_dir = os.path.realpath(AVATAR_UPLOAD_DIR)
+    target = os.path.realpath(os.path.join(base_dir, safe_name))
+    if not target.startswith(base_dir + os.sep):
+        return
+    try:
+        if os.path.isfile(target):
+            os.remove(target)
+    except OSError:
+        pass
+
+
+@app.route("/api/profile", methods=["GET"])
+@login_required
+def get_my_profile():
+    """Return the authenticated user's own profile record (never exposes password hash)."""
+    return jsonify({"user": g.user}), 200
+
+
+@app.route("/api/profile", methods=["POST"])
+@login_required
+def update_my_profile():
+    """Allow the logged-in user to update only their own full name."""
+    csrf_error = csrf_protect_api()
+    if csrf_error is not None:
+        return csrf_error
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return (
+            jsonify({"error": "Invalid request", "message": "Request body must be valid JSON."}),
+            400,
+        )
+
+    try:
+        updated = auth_service.update_user_full_name(
+            g.user["id"],
+            payload.get("full_name", ""),
+        )
+        g.user = updated
+        return jsonify({"message": "Profile updated successfully.", "user": updated}), 200
+    except ValueError as exc:
+        return jsonify({"error": "Validation error", "message": str(exc)}), 400
+    except LookupError as exc:
+        return jsonify({"error": "Not found", "message": str(exc)}), 404
+    except sqlite3.Error as exc:
+        return jsonify({"error": "Database error", "message": str(exc)}), 500
+
+
+@app.route("/api/profile/photo", methods=["POST"])
+@login_required
+def upload_my_profile_photo():
+    """Upload and validate a profile photo for the logged-in user only."""
+    csrf_error = csrf_protect_api()
+    if csrf_error is not None:
+        return csrf_error
+
+    upload = request.files.get("photo")
+    if upload is None or not upload.filename:
+        return (
+            jsonify({"error": "Validation error", "message": "Please choose an image file to upload."}),
+            400,
+        )
+
+    _, raw_ext = os.path.splitext(upload.filename)
+    if raw_ext.lower() not in ALLOWED_AVATAR_EXTENSIONS:
+        return (
+            jsonify(
+                {
+                    "error": "Validation error",
+                    "message": "Only PNG, JPG, JPEG, and WEBP images are supported.",
+                }
+            ),
+            400,
+        )
+
+    data = upload.read(MAX_AVATAR_BYTES + 1)
+    if not data:
+        return (
+            jsonify({"error": "Validation error", "message": "The uploaded file is empty."}),
+            400,
+        )
+    if len(data) > MAX_AVATAR_BYTES:
+        return (
+            jsonify({"error": "Validation error", "message": "Profile photo must be 2 MB or smaller."}),
+            400,
+        )
+
+    safe_ext = _detect_avatar_extension(data)
+    if safe_ext is None:
+        return (
+            jsonify(
+                {
+                    "error": "Validation error",
+                    "message": "Uploaded file is not a valid PNG, JPEG, or WEBP image.",
+                }
+            ),
+            400,
+        )
+
+    filename = f"{secrets.token_hex(16)}{safe_ext}"
+    try:
+        os.makedirs(AVATAR_UPLOAD_DIR, exist_ok=True)
+        dest_path = os.path.join(AVATAR_UPLOAD_DIR, filename)
+        with open(dest_path, "wb") as fh:
+            fh.write(data)
+    except OSError:
+        return (
+            jsonify({"error": "Upload error", "message": "Could not save profile photo right now."}),
+            500,
+        )
+
+    try:
+        updated, previous_photo = auth_service.update_user_photo(g.user["id"], filename)
+    except (ValueError, LookupError, sqlite3.Error) as exc:
+        _remove_avatar_file(filename)
+        status_code = 500 if isinstance(exc, sqlite3.Error) else 400
+        return jsonify({"error": "Database error" if status_code == 500 else "Validation error", "message": str(exc)}), status_code
+
+    if previous_photo and previous_photo != filename:
+        _remove_avatar_file(previous_photo)
+    g.user = updated
+    return jsonify({"message": "Profile photo updated successfully.", "user": updated}), 200
+
+
+@app.route("/api/profile/photo", methods=["DELETE"])
+@login_required
+def delete_my_profile_photo():
+    """Remove the logged-in user's own profile photo."""
+    csrf_error = csrf_protect_api()
+    if csrf_error is not None:
+        return csrf_error
+
+    try:
+        updated, previous_photo = auth_service.update_user_photo(g.user["id"], None)
+        _remove_avatar_file(previous_photo)
+        g.user = updated
+        return jsonify({"message": "Profile photo removed.", "user": updated}), 200
+    except (ValueError, LookupError) as exc:
+        return jsonify({"error": "Validation error", "message": str(exc)}), 400
+    except sqlite3.Error as exc:
+        return jsonify({"error": "Database error", "message": str(exc)}), 500
+
+
+@app.route("/api/profile/password", methods=["POST"])
+@login_required
+def change_my_password():
+    """Verify current password and update the logged-in user's own password."""
+    csrf_error = csrf_protect_api()
+    if csrf_error is not None:
+        return csrf_error
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return (
+            jsonify({"error": "Invalid request", "message": "Request body must be valid JSON."}),
+            400,
+        )
+
+    try:
+        updated = auth_service.change_user_password(
+            g.user["id"],
+            payload.get("current_password", ""),
+            payload.get("new_password", ""),
+            payload.get("confirm_password", ""),
+        )
+        new_csrf = secrets.token_urlsafe(32)
+        session["csrf_token"] = new_csrf
+        g.user = updated
+        return (
+            jsonify(
+                {
+                    "message": "Password changed successfully.",
+                    "csrf_token": new_csrf,
+                }
+            ),
+            200,
+        )
+    except ValueError as exc:
+        return jsonify({"error": "Validation error", "message": str(exc)}), 400
+    except LookupError as exc:
+        return jsonify({"error": "Not found", "message": str(exc)}), 404
+    except sqlite3.Error as exc:
+        return jsonify({"error": "Database error", "message": str(exc)}), 500
+
+
 # ---------------------------------------------------------------------------
 # Admin User Management API Routes
 # ---------------------------------------------------------------------------
