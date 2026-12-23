@@ -4,44 +4,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign In · Connected Fleet Telemetry</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=10">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=14">
 </head>
-<body data-page="login" class="cinema-body">
-    <main class="cinema-stage cinema-video-stage">
-        <!-- Full-screen real commercial truck night-highway video background -->
-        <div class="cinema-backdrop" aria-hidden="true">
-            <video
-                id="fleet-bg-video"
-                class="cinema-bg-video"
-                autoplay
-                muted
-                loop
-                playsinline
-                preload="auto"
-                poster="{{ url_for('static', filename='images/fleet-hero.jpg') }}"
-            >
-                <source src="{{ url_for('static', filename='videos/fleet-highway.mp4') }}" type="video/mp4">
-            </video>
-            <img
-                class="cinema-reduced-fallback"
-                src="{{ url_for('static', filename='images/fleet-hero.jpg') }}"
-                alt=""
-            >
-            <div class="cinema-video-overlay"></div>
-        </div>
+<body data-page="login" class="auth-static-body">
+    <main class="auth-only-stage auth-static-stage">
+        <header class="auth-topbar" aria-label="Page navigation">
+            <a class="auth-back-link" href="{{ url_for('index') }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="19" y1="12" x2="5" y2="12"></line>
+                    <polyline points="12 19 5 12 12 5"></polyline>
+                </svg>
+                <span>Back to Home</span>
+            </a>
+        </header>
 
-        <!-- Left Branding Area (never overlaps the centred login card) -->
-        <section class="cinema-branding" aria-label="Connected Fleet Telemetry">
-            <h1 class="cinema-brand-heading">Connected Fleet Telemetry</h1>
-            <div class="auth-copper-rule" aria-hidden="true"></div>
-            <p class="cinema-brand-subtitle">Smart Fleet Monitoring &amp; Predictive Maintenance</p>
-            <p class="cinema-brand-description">
-                Real-time engine diagnostics, battery health monitoring, automated fault alerts, and role-based dashboards designed for modern commercial fleets.
-            </p>
-        </section>
-
-        <!-- Horizontally & vertically centred translucent graphite login card -->
-        <section class="cinema-card" aria-labelledby="login-heading">
+        <!-- Centred login card ONLY over static dark graphite background -->
+        <section class="cinema-card auth-static-card" aria-labelledby="login-heading">
             <div class="cinema-brand">
                 <span class="brand-mark brand-mark-svg cinema-logo-mark" aria-hidden="true">
                     <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
@@ -54,7 +32,7 @@
 
             <div class="cinema-header">
                 <p class="eyebrow">Secure Sign In</p>
-                <h2 id="login-heading">Welcome back</h2>
+                <h1 id="login-heading">Welcome back</h1>
                 <p class="cinema-desc">Access your fleet operations workspace.</p>
             </div>
 
@@ -135,11 +113,8 @@
                 <a class="auth-link" href="{{ url_for('signup_page') }}">Create a Driver Account</a>
             </p>
         </section>
-
-        <!-- Right spacer keeps login card mathematically centred on widescreen desktops -->
-        <div class="cinema-spacer" aria-hidden="true"></div>
     </main>
 
-    <script src="{{ url_for('static', filename='js/auth.js') }}?v=10"></script>
+    <script src="{{ url_for('static', filename='js/auth.js') }}?v=14"></script>
 </body>
 </html>

@@ -113,14 +113,27 @@ class AuthAndRbacTests(unittest.TestCase):
 
     def test_login_and_signup_pages_render_split_screen_assets(self) -> None:
         login_html = self.client.get("/login").get_data(as_text=True)
-        self.assertIn("fleet-hero.jpg", login_html)
+        self.assertNotIn("fleet-highway.mp4", login_html)
+        self.assertNotIn("fleet-hero.jpg", login_html)
+        self.assertIn("auth-static-body", login_html)
         self.assertIn("data-toggle-password", login_html)
-        self.assertIn("Connected Fleet Telemetry", login_html)
+        self.assertIn("Welcome back", login_html)
         self.assertIn("Remember me", login_html)
+        self.assertIn("Back to Home", login_html)
+        self.assertIn('href="/"', login_html)
+        self.assertNotIn("cinema-branding", login_html)
+        self.assertNotIn("Smart Fleet Monitoring", login_html)
 
         signup_html = self.client.get("/signup").get_data(as_text=True)
-        self.assertIn("fleet-hero.jpg", signup_html)
+        self.assertNotIn("fleet-highway.mp4", signup_html)
+        self.assertNotIn("fleet-hero.jpg", signup_html)
+        self.assertIn("auth-static-body", signup_html)
         self.assertIn("Create Driver account", signup_html)
+        self.assertIn("Back to Home", signup_html)
+        self.assertIn('href="/"', signup_html)
+        self.assertIn('href="/login"', signup_html)
+        self.assertNotIn("cinema-branding", signup_html)
+        self.assertNotIn("Smart Fleet Monitoring", signup_html)
         self.assertNotIn('value="admin"', signup_html)
         self.assertNotIn('value="fleet_manager"', signup_html)
 
@@ -338,7 +351,23 @@ class AuthAndRbacTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/admin/users").status_code, 403)
 
     def test_unauthenticated_and_logout_protection(self) -> None:
-        for path in ("/", "/driver", "/vehicles", "/alerts", "/reports", "/simulation", "/admin/users"):
+        # Public landing page renders at "/" without any login or signup form.
+        landing_resp = self.client.get("/", follow_redirects=False)
+        self.assertEqual(landing_resp.status_code, 200)
+        landing_html = landing_resp.get_data(as_text=True)
+        self.assertIn("Connected Fleet Telemetry", landing_html)
+        self.assertIn("SMART FLEET MONITORING &amp; PREDICTIVE MAINTENANCE", landing_html)
+        self.assertIn(
+            "Real-time fleet intelligence, vehicle health monitoring, automated fault detection "
+            "and predictive maintenance for modern commercial fleets.",
+            landing_html,
+        )
+        self.assertIn("fleet-highway.mp4", landing_html)
+        self.assertIn('href="/login"', landing_html)
+        self.assertIn('href="/signup"', landing_html)
+        self.assertNotIn("<form", landing_html.lower())
+
+        for path in ("/driver", "/vehicles", "/alerts", "/reports", "/simulation", "/admin/users"):
             resp = self.client.get(path, follow_redirects=False)
             self.assertEqual(resp.status_code, 302)
             self.assertIn("/login", resp.headers["Location"])

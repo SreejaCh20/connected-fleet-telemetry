@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Connected Fleet Telemetry · Smart Fleet Monitoring &amp; Predictive Maintenance</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=14">
+</head>
+<body data-page="landing" class="cinema-body">
+    <!-- Fixed top-right Login and Sign Up buttons pinned to the viewport corner -->
+    <nav class="landing-topbar" aria-label="Account access">
+        <a class="landing-btn landing-btn-ghost" href="{{ url_for('login_page') }}">Login</a>
+        <a class="landing-btn landing-btn-primary" href="{{ url_for('signup_page') }}">Sign Up</a>
+    </nav>
+
+    <main class="cinema-stage landing-stage">
+        <!-- Existing full-screen animated highway video background -->
+        <div class="cinema-backdrop" aria-hidden="true">
+            <video
+                id="fleet-bg-video"
+                class="cinema-bg-video"
+                autoplay
+                muted
+                loop
+                playsinline
+                preload="auto"
+                poster="{{ url_for('static', filename='images/fleet-hero.jpg') }}"
+            >
+                <source src="{{ url_for('static', filename='videos/fleet-highway.mp4') }}" type="video/mp4">
+            </video>
+            <img
+                class="cinema-reduced-fallback"
+                src="{{ url_for('static', filename='images/fleet-hero.jpg') }}"
+                alt=""
+            >
+            <div class="cinema-video-overlay landing-overlay"></div>
+        </div>
+
+        <!-- Centred hero content only — NO login/signup card, NO buttons inside -->
+        <section class="landing-hero landing-hero-centered" aria-labelledby="landing-heading">
+            <h1 id="landing-heading" class="landing-title landing-anim-title">Connected Fleet Telemetry</h1>
+            <div class="auth-copper-rule landing-rule landing-anim-subtitle" aria-hidden="true"></div>
+            <p class="landing-subtitle landing-anim-subtitle">SMART FLEET MONITORING &amp; PREDICTIVE MAINTENANCE</p>
+            <p class="landing-description landing-anim-desc">
+                Real-time fleet intelligence, vehicle health monitoring, automated fault detection and predictive maintenance for modern commercial fleets.
+            </p>
+        </section>
+    </main>
+</body>
+</html>
