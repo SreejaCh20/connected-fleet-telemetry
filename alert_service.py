@@ -4,6 +4,8 @@ Consumes fault results produced by ``health_calculator.py`` and persists open
 alerts into the existing SQLite ``alerts`` table using ``database.py`` helpers.
 """
 
+from __future__ import annotations
+
 import argparse
 import sqlite3
 
