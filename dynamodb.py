@@ -9,11 +9,11 @@ Authentication:
     credentials automatically from EC2 Instance Metadata Service (IMDSv2).
     Never hardcode AWS access keys or secret keys in this file.
 
-Table Key Schemas (aligned with ``app_aws.get_table_definitions()``):
+Table Key Schemas (all four tables share partition key ``vehicle_id``):
     - ``FleetVehicles``    : PK ``vehicle_id`` (S)
-    - ``VehicleTelemetry`` : PK ``vehicle_id`` (S), SK ``timestamp`` (S)
-    - ``VehicleHealth``    : PK ``vehicle_id`` (S), SK ``timestamp`` (S)
-    - ``VehicleAlerts``    : PK ``alert_id`` (S)
+    - ``VehicleTelemetry`` : PK ``vehicle_id`` (S) [optional SK ``timestamp`` (S)]
+    - ``VehicleHealth``    : PK ``vehicle_id`` (S) [optional SK ``timestamp`` (S)]
+    - ``VehicleAlerts``    : PK ``vehicle_id`` (S) [optional SK ``timestamp`` or ``alert_id`` (S)]
 
 Important:
     Because live AWS DynamoDB cannot be queried from an offline local environment,
@@ -528,12 +528,17 @@ def batch_store_health_records(results: Iterable[dict[str, Any]], ddb=None) -> d
 
 
 def store_alert(alert: dict[str, Any], ddb=None) -> dict[str, Any]:
-    """Store one vehicle fault alert in ``VehicleAlerts``."""
+    """Store one vehicle fault alert in ``VehicleAlerts`` (PK: ``vehicle_id``)."""
     item = _build_alert_item(alert)
     try:
         table = _get_table(TABLE_ALERTS, ddb)
         table.put_item(Item=item)
-        return {"ok": True, "table": TABLE_ALERTS, "alert_id": item["alert_id"]}
+        return {
+            "ok": True,
+            "table": TABLE_ALERTS,
+            "vehicle_id": item["vehicle_id"],
+            "alert_id": item["alert_id"],
+        }
     except (BotoCoreError, ClientError) as exc:
         raise _handle_boto_error(f"storing alert '{item['alert_id']}'", exc) from exc
 
@@ -651,35 +656,52 @@ def get_alerts(
     limit: int | None = None,
     ddb=None,
 ) -> list[dict[str, Any]]:
-    """Retrieve alerts from ``VehicleAlerts`` with optional filters.
+    """Retrieve alerts from ``VehicleAlerts`` (PK: ``vehicle_id``).
 
-    Note:
-        Because ``VehicleAlerts`` only defines ``alert_id`` as its partition key
-        in ``app_aws.get_table_definitions()``, this uses a paginated scan with
-        ``FilterExpression``. For very large production datasets, consider adding
-        a GSI on ``(vehicle_id, timestamp)`` in AWS Console/IaC.
+    When ``vehicle_id`` is provided, performs an efficient partition-key
+    ``query()`` directly on ``vehicle_id``. When omitted, performs a paginated
+    ``scan()`` across all vehicles.
     """
     _require_boto3()
+    if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 1):
+        raise ValueError("limit must be a positive integer.")
+
     filter_expr = None
 
     def _add_filter(condition) -> None:
         nonlocal filter_expr
         filter_expr = condition if filter_expr is None else filter_expr & condition
 
-    if vehicle_id is not None and str(vehicle_id).strip():
-        _add_filter(Attr("vehicle_id").eq(str(vehicle_id).strip()))
     if status is not None and str(status).strip():
         _add_filter(Attr("status").eq(str(status).strip()))
     if severity is not None and str(severity).strip():
         _add_filter(Attr("severity").eq(str(severity).strip()))
 
-    items = _paginated_scan(TABLE_ALERTS, filter_expression=filter_expr, ddb=ddb)
+    cleaned_id = str(vehicle_id).strip() if vehicle_id is not None else ""
+    if cleaned_id:
+        query_kwargs: dict[str, Any] = {
+            "KeyConditionExpression": Key("vehicle_id").eq(cleaned_id),
+        }
+        if filter_expr is not None:
+            query_kwargs["FilterExpression"] = filter_expr
+
+        items: list[dict[str, Any]] = []
+        try:
+            table = _get_table(TABLE_ALERTS, ddb)
+            while True:
+                response = table.query(**query_kwargs)
+                items.extend(_from_dynamo_value(row) for row in response.get("Items", []))
+                last_key = response.get("LastEvaluatedKey")
+                if not last_key:
+                    break
+                query_kwargs["ExclusiveStartKey"] = last_key
+        except (BotoCoreError, ClientError) as exc:
+            raise _handle_boto_error(f"querying alerts for '{cleaned_id}'", exc) from exc
+    else:
+        items = _paginated_scan(TABLE_ALERTS, filter_expression=filter_expr, ddb=ddb)
+
     items.sort(key=lambda item: str(item.get("timestamp") or item.get("created_at") or ""), reverse=True)
-    if limit is not None:
-        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
-            raise ValueError("limit must be a positive integer.")
-        return items[:limit]
-    return items
+    return items[:limit] if limit is not None else items
 
 
 def _query_by_vehicle_timestamp(

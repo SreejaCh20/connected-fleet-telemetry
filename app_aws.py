@@ -157,8 +157,8 @@ def get_table_definitions() -> list[dict]:
         },
         {
             "TableName": TABLE_ALERTS,
-            "KeySchema": [{"AttributeName": "alert_id", "KeyType": "HASH"}],
-            "AttributeDefinitions": [{"AttributeName": "alert_id", "AttributeType": "S"}],
+            "KeySchema": [{"AttributeName": "vehicle_id", "KeyType": "HASH"}],
+            "AttributeDefinitions": [{"AttributeName": "vehicle_id", "AttributeType": "S"}],
             "BillingMode": "PAY_PER_REQUEST",
         },
     ]
@@ -293,8 +293,10 @@ def get_vehicle_health_history(vehicle_id: str, limit: int = 20) -> list[dict]:
 
 
 def put_alert(alert: dict) -> dict:
-    """Store one alert in VehicleAlerts using a deterministic ID to prevent duplicates."""
+    """Store one alert in VehicleAlerts (partition key: vehicle_id)."""
     vehicle_id = str(alert.get("vehicle_id", "")).strip()
+    if not vehicle_id:
+        raise ValueError("vehicle_id is required.")
     alert_type = str(alert.get("alert_type", "")).strip()
     timestamp = str(alert.get("created_at") or alert.get("timestamp") or _utc_iso())
     alert_id = str(
@@ -305,8 +307,8 @@ def put_alert(alert: dict) -> dict:
 
     item = _to_dynamo_value(
         {
-            "alert_id": alert_id,
             "vehicle_id": vehicle_id,
+            "alert_id": alert_id,
             "alert_type": alert_type,
             "severity": alert.get("severity") or "Warning",
             "message": alert.get("message") or "",
@@ -316,16 +318,19 @@ def put_alert(alert: dict) -> dict:
     )
     table = _dynamodb_resource().Table(TABLE_ALERTS)
     table.put_item(Item=item)
-    return {"ok": True, "table": TABLE_ALERTS, "alert_id": alert_id}
+    return {"ok": True, "table": TABLE_ALERTS, "vehicle_id": vehicle_id, "alert_id": alert_id}
 
 
 def get_alerts_for_vehicle(vehicle_id: str) -> list[dict]:
-    """Retrieve stored alerts for a single vehicle from VehicleAlerts."""
+    """Query stored alerts for a single vehicle from VehicleAlerts by partition key."""
     _require_boto3()
-    from boto3.dynamodb.conditions import Attr
+    from boto3.dynamodb.conditions import Key
 
+    cleaned_id = str(vehicle_id).strip()
+    if not cleaned_id:
+        raise ValueError("vehicle_id is required.")
     table = _dynamodb_resource().Table(TABLE_ALERTS)
-    response = table.scan(FilterExpression=Attr("vehicle_id").eq(str(vehicle_id).strip()))
+    response = table.query(KeyConditionExpression=Key("vehicle_id").eq(cleaned_id))
     return response.get("Items", [])
 
 
