@@ -4,6 +4,8 @@ Uses Werkzeug password hashing and the existing SQLite helpers in
 ``database.py``. Never returns ``password_hash`` in public user records.
 """
 
+from __future__ import annotations
+
 import argparse
 import getpass
 import os

@@ -1,5 +1,7 @@
 """Flask backend for Connected Fleet Telemetry & Condition-Based Maintenance Platform."""
 
+from __future__ import annotations
+
 import csv
 import hmac
 import io

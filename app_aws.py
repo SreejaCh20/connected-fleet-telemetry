@@ -11,6 +11,8 @@ LOCAL MODE works with zero AWS credentials and even without boto3 installed.
 AWS resources are never created automatically during application startup.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import uuid

@@ -5,6 +5,8 @@ and produces structured results aligned with the ``health_scores`` table and
 the Flask dashboard API in ``app.py``.
 """
 
+from __future__ import annotations
+
 import argparse
 import math
 import sqlite3

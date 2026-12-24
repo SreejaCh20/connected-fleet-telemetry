@@ -5,6 +5,8 @@ into the existing SQLite telemetry table. Health scores and alerts are
 intentionally left for later modules.
 """
 
+from __future__ import annotations
+
 import argparse
 import math
 import random
