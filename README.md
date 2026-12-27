@@ -88,6 +88,13 @@ connected-fleet-telemetry/
 │   ├── simulation.html        # Simulation Management (/simulation)
 │   ├── admin_users.html       # Admin User Management (/admin/users)
 │   └── error.html             # Styled error page (403 / CSRF)
+├── screenshots/                 # Project screenshots
+│   ├── dashboard.png
+│   ├── live-monitoring.png
+│   ├── alerts.png
+│   ├── analytics.png
+│   ├── maintenance.png
+│   └── ...
 ├── test_simulator.py
 ├── test_health_calculator.py
 ├── test_alert_service.py
