@@ -223,6 +223,7 @@ def run_single_cycle_with_updates(evaluate_and_alert: bool = True) -> dict:
 
         if evaluate_and_alert and stored:
             import alert_service
+            import app_aws
             import dynamodb
             import health_calculator
 
@@ -238,6 +239,8 @@ def run_single_cycle_with_updates(evaluate_and_alert: bool = True) -> dict:
                     alerts_created += len(created_alerts)
                     for alert in created_alerts:
                         dynamodb.sync_alert_safe(alert)
+                        if app_aws.is_aws_mode_enabled():
+                            app_aws.send_critical_alert_notification(alert)
                 except (sqlite3.Error, ValueError) as exc:
                     errors.append(f"{vehicle_id}: {exc}")
                     print(f"Could not evaluate/alert {vehicle_id}: {exc}")
