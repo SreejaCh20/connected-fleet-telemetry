@@ -223,6 +223,7 @@ def run_single_cycle_with_updates(evaluate_and_alert: bool = True) -> dict:
 
         if evaluate_and_alert and stored:
             import alert_service
+            import dynamodb
             import health_calculator
 
             for reading in stored:
@@ -232,7 +233,11 @@ def run_single_cycle_with_updates(evaluate_and_alert: bool = True) -> dict:
                     if result.get("health_score") is not None:
                         health_calculator.save_health_score(result)
                         evaluated_count += 1
-                    alerts_created += len(alert_service.generate_alerts_for_result(result))
+                        dynamodb.sync_health_safe(result)
+                    created_alerts = alert_service.generate_alerts_for_result(result)
+                    alerts_created += len(created_alerts)
+                    for alert in created_alerts:
+                        dynamodb.sync_alert_safe(alert)
                 except (sqlite3.Error, ValueError) as exc:
                     errors.append(f"{vehicle_id}: {exc}")
                     print(f"Could not evaluate/alert {vehicle_id}: {exc}")
@@ -473,6 +478,11 @@ def _insert_telemetry(reading: dict) -> None:
             reading["usage_hours"],
         ),
     )
+    # Mirror live telemetry into DynamoDB when AWS_MODE=aws (no-op in local mode).
+    import dynamodb
+
+    if dynamodb.is_enabled():
+        dynamodb.sync_telemetry_safe(reading)
 
 
 def _elapsed_seconds(previous: dict | None) -> float:
