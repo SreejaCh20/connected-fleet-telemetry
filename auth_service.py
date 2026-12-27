@@ -210,6 +210,7 @@ def create_user(
     created = get_user_by_id(user_id)
     if created is None:
         raise sqlite3.Error("User was created but could not be loaded.")
+    _sync_user_to_dynamodb(user_id)
     return created
 
 
@@ -223,7 +224,7 @@ def authenticate_user(email: object, password: object) -> tuple[dict | None, str
         """
         SELECT u.id, u.full_name, u.email, u.password_hash, u.role,
                u.assigned_vehicle_id, v.vehicle_model AS assigned_vehicle_model,
-               u.created_at, u.is_active
+               u.created_at, u.is_active, u.profile_photo
         FROM users u
         LEFT JOIN vehicles v ON u.assigned_vehicle_id = v.vehicle_id
         WHERE LOWER(u.email) = LOWER(?)
@@ -236,6 +237,7 @@ def authenticate_user(email: object, password: object) -> tuple[dict | None, str
     if int(row["is_active"]) != 1:
         return None, "Your account is deactivated. Please contact an administrator."
 
+    _sync_user_to_dynamodb(int(row["id"]), record_login=True)
     return _sanitize_user_row(row), None
 
 
@@ -305,6 +307,7 @@ def assign_vehicle_to_driver(
     updated = get_user_by_id(user_id)
     if updated is None:
         raise sqlite3.Error("Updated user could not be loaded.")
+    _sync_user_to_dynamodb(user_id)
     return updated
 
 
@@ -345,6 +348,7 @@ def set_user_active_status(
     updated = get_user_by_id(user_id)
     if updated is None:
         raise sqlite3.Error("Updated user could not be loaded.")
+    _sync_user_to_dynamodb(user_id)
     return updated
 
 
@@ -381,6 +385,7 @@ def set_user_role(
     updated = get_user_by_id(user_id)
     if updated is None:
         raise sqlite3.Error("Updated user could not be loaded.")
+    _sync_user_to_dynamodb(user_id)
     return updated
 
 
@@ -413,6 +418,7 @@ def update_user_profile(
     updated = get_user_by_id(user_id)
     if updated is None:
         raise sqlite3.Error("Updated user could not be loaded.")
+    _sync_user_to_dynamodb(user_id)
     return updated
 
 
@@ -433,6 +439,7 @@ def update_user_full_name(user_id: int, full_name: str) -> dict:
     updated = get_user_by_id(user_id)
     if updated is None:
         raise sqlite3.Error("Updated user could not be loaded.")
+    _sync_user_to_dynamodb(user_id)
     return updated
 
 
@@ -458,6 +465,7 @@ def update_user_photo(
     updated = get_user_by_id(user_id)
     if updated is None:
         raise sqlite3.Error("Updated user could not be loaded.")
+    _sync_user_to_dynamodb(user_id)
     return updated, previous
 
 
@@ -500,6 +508,7 @@ def change_user_password(
     updated = get_user_by_id(user_id)
     if updated is None:
         raise sqlite3.Error("Updated user could not be loaded.")
+    _sync_user_to_dynamodb(user_id)
     return updated
 
 
@@ -521,6 +530,28 @@ def create_admin_from_env() -> dict | None:
         role=ROLE_ADMIN,
         allow_admin=True,
     )
+
+
+def _sync_user_to_dynamodb(user_id: int, record_login: bool = False) -> None:
+    """Mirror a SQLite user row (with password_hash) into DynamoDB when AWS_MODE=aws."""
+    import dynamodb
+
+    if not dynamodb.is_enabled():
+        return
+    try:
+        row = fetch_one(
+            """
+            SELECT u.id, u.full_name, u.email, u.password_hash, u.role,
+                   u.assigned_vehicle_id, u.profile_photo, u.created_at, u.is_active
+            FROM users u
+            WHERE u.id = ?
+            """,
+            (user_id,),
+        )
+        if row is not None:
+            dynamodb.sync_user_safe(dict(row), record_login=record_login)
+    except Exception:
+        pass
 
 
 def _sanitize_user_row(row: sqlite3.Row) -> dict:

@@ -65,7 +65,9 @@ TABLE_VEHICLES = app_aws.TABLE_VEHICLES
 TABLE_TELEMETRY = app_aws.TABLE_TELEMETRY
 TABLE_HEALTH = app_aws.TABLE_HEALTH
 TABLE_ALERTS = app_aws.TABLE_ALERTS
+TABLE_USERS = os.environ.get("DYNAMODB_USERS_TABLE", "FleetUsers").strip() or "FleetUsers"
 ALL_TABLES = (TABLE_VEHICLES, TABLE_TELEMETRY, TABLE_HEALTH, TABLE_ALERTS)
+ALL_SYNC_TABLES = (*ALL_TABLES, TABLE_USERS)
 
 DEFAULT_REGION = "us-east-1"
 DEFAULT_CONNECT_TIMEOUT = 5
@@ -255,6 +257,8 @@ def check_connection(ddb=None) -> dict[str, Any]:
             "region": _get_region(),
             "tables_present": present,
             "tables_missing": missing,
+            "users_table": TABLE_USERS,
+            "users_table_present": TABLE_USERS in available_tables,
         }
     except (DynamoDBError, BotoCoreError, ClientError) as exc:
         code = _extract_error_code(exc)
@@ -776,6 +780,179 @@ def _paginated_scan(
         raise _handle_boto_error(f"scanning '{table_name}'", exc) from exc
 
 
+def _build_user_item(
+    user: dict[str, Any],
+    record_login: bool = False,
+) -> dict[str, Any]:
+    raw_id = user.get("user_id") if user.get("user_id") is not None else user.get("id")
+    user_id = _clean_required_str(raw_id, "user_id")
+    email = str(user.get("email") or "").strip().lower()
+    username = str(user.get("username") or (email.split("@", 1)[0] if "@" in email else email)).strip()
+    now_iso = _utc_iso()
+    item: dict[str, Any] = {
+        "user_id": user_id,
+        "full_name": str(user.get("full_name") or "").strip(),
+        "email": email,
+        "username": username,
+        "role": str(user.get("role") or "driver").strip().lower(),
+        "assigned_vehicle_id": str(user["assigned_vehicle_id"]).strip()
+        if user.get("assigned_vehicle_id")
+        else None,
+        "profile_photo": str(user["profile_photo"]).strip()
+        if user.get("profile_photo")
+        else None,
+        "is_active": bool(user.get("is_active", True)),
+        "created_at": _normalize_timestamp(user.get("created_at")),
+        "updated_at": now_iso,
+    }
+    # Store hashed password only (never plaintext) so DynamoDB mirrors SQLite users.
+    if user.get("password_hash"):
+        item["password_hash"] = str(user["password_hash"])
+    if record_login:
+        item["last_login_at"] = now_iso
+    elif user.get("last_login_at"):
+        item["last_login_at"] = _normalize_timestamp(user["last_login_at"])
+    return _to_dynamo_value(item)
+
+
+def get_users_table_definition() -> dict[str, Any]:
+    """Return the CreateTable definition for the DynamoDB users/logins table."""
+    return {
+        "TableName": TABLE_USERS,
+        "KeySchema": [{"AttributeName": "user_id", "KeyType": "HASH"}],
+        "AttributeDefinitions": [{"AttributeName": "user_id", "AttributeType": "S"}],
+        "BillingMode": "PAY_PER_REQUEST",
+    }
+
+
+def create_users_table_if_missing(wait_until_active: bool = True, ddb=None) -> dict[str, Any]:
+    """Create the ``FleetUsers`` table (PK: ``user_id``) if it does not already exist."""
+    resource = ddb if ddb is not None else connect_dynamodb()
+    client = resource.meta.client
+    table_def = get_users_table_definition()
+    name = table_def["TableName"]
+    try:
+        existing_tables = set(client.list_tables().get("TableNames", []))
+        if name in existing_tables:
+            return {"created": False, "skipped": True, "table": name}
+        client.create_table(**table_def)
+        if wait_until_active:
+            waiter = client.get_waiter("table_exists")
+            waiter.wait(TableName=name, WaiterConfig={"Delay": 2, "MaxAttempts": 30})
+        return {"created": True, "skipped": False, "table": name}
+    except ClientError as exc:
+        code = _extract_error_code(exc)
+        if code == "ResourceInUseException":
+            return {"created": False, "skipped": True, "table": name}
+        if code in ("AccessDeniedException", "AccessDenied"):
+            return {
+                "created": False,
+                "permission_denied": True,
+                "table": name,
+                "message": "IAM role lacks permission to create the users table.",
+            }
+        raise _handle_boto_error(f"creating table '{name}'", exc) from exc
+    except BotoCoreError as exc:
+        raise _handle_boto_error(f"creating table '{name}'", exc) from exc
+
+
+def store_user(
+    user: dict[str, Any],
+    record_login: bool = False,
+    ddb=None,
+) -> dict[str, Any]:
+    """Insert or update a user record (and optional login timestamp) in ``FleetUsers``."""
+    item = _build_user_item(user, record_login=record_login)
+    try:
+        table = _get_table(TABLE_USERS, ddb)
+        table.put_item(Item=item)
+        return {
+            "ok": True,
+            "table": TABLE_USERS,
+            "user_id": item["user_id"],
+            "last_login_at": item.get("last_login_at"),
+        }
+    except (BotoCoreError, ClientError) as exc:
+        raise _handle_boto_error(f"storing user '{item['user_id']}'", exc) from exc
+
+
+def get_user(user_id: str | int, ddb=None) -> dict[str, Any] | None:
+    """Retrieve one user record from ``FleetUsers`` by partition key ``user_id``."""
+    cleaned_id = _clean_required_str(user_id, "user_id")
+    try:
+        table = _get_table(TABLE_USERS, ddb)
+        response = table.get_item(Key={"user_id": cleaned_id})
+        item = response.get("Item")
+        return _from_dynamo_value(item) if item else None
+    except (BotoCoreError, ClientError) as exc:
+        raise _handle_boto_error(f"retrieving user '{cleaned_id}'", exc) from exc
+
+
+def get_all_users(ddb=None) -> list[dict[str, Any]]:
+    """Retrieve all stored users from ``FleetUsers`` (paginated scan)."""
+    items = _paginated_scan(TABLE_USERS, ddb=ddb)
+    items.sort(key=lambda item: str(item.get("user_id", "")))
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Safe Dual-Write Sync Helpers (no-op unless AWS_MODE=aws; never break SQLite)
+# ---------------------------------------------------------------------------
+
+
+def is_enabled() -> bool:
+    """Return True when AWS_MODE=aws enables live DynamoDB mirroring."""
+    return app_aws.is_aws_mode_enabled()
+
+
+def sync_telemetry_safe(reading: dict[str, Any], ddb=None) -> dict[str, Any]:
+    """Mirror one telemetry reading to DynamoDB when AWS_MODE=aws."""
+    if not is_enabled():
+        return {"synced": False, "reason": "LOCAL MODE active."}
+    try:
+        return {"synced": True, **store_telemetry(reading, ddb=ddb)}
+    except Exception as exc:
+        logger.warning("DynamoDB telemetry sync skipped: %s", exc)
+        return {"synced": False, "error": str(exc)}
+
+
+def sync_health_safe(result: dict[str, Any], ddb=None) -> dict[str, Any]:
+    """Mirror one health score result to DynamoDB when AWS_MODE=aws."""
+    if not is_enabled():
+        return {"synced": False, "reason": "LOCAL MODE active."}
+    try:
+        return {"synced": True, **store_health_record(result, ddb=ddb)}
+    except Exception as exc:
+        logger.warning("DynamoDB health sync skipped: %s", exc)
+        return {"synced": False, "error": str(exc)}
+
+
+def sync_alert_safe(alert: dict[str, Any], ddb=None) -> dict[str, Any]:
+    """Mirror one alert record to DynamoDB when AWS_MODE=aws."""
+    if not is_enabled():
+        return {"synced": False, "reason": "LOCAL MODE active."}
+    try:
+        return {"synced": True, **store_alert(alert, ddb=ddb)}
+    except Exception as exc:
+        logger.warning("DynamoDB alert sync skipped: %s", exc)
+        return {"synced": False, "error": str(exc)}
+
+
+def sync_user_safe(
+    user: dict[str, Any],
+    record_login: bool = False,
+    ddb=None,
+) -> dict[str, Any]:
+    """Mirror one user account / login event to DynamoDB when AWS_MODE=aws."""
+    if not is_enabled():
+        return {"synced": False, "reason": "LOCAL MODE active."}
+    try:
+        return {"synced": True, **store_user(user, record_login=record_login, ddb=ddb)}
+    except Exception as exc:
+        logger.warning("DynamoDB user sync skipped: %s", exc)
+        return {"synced": False, "error": str(exc)}
+
+
 # ---------------------------------------------------------------------------
 # 5. Live Simulator Stream Integration Helper
 # ---------------------------------------------------------------------------
@@ -844,7 +1021,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Connected Fleet DynamoDB helper CLI.")
     parser.add_argument("--check", action="store_true", help="Verify EC2/IAM connectivity and table presence.")
     parser.add_argument("--describe", action="store_true", help="Inspect live key schemas of all four tables.")
-    parser.add_argument("--create-tables", action="store_true", help="Create missing tables if IAM permits.")
+    parser.add_argument("--create-tables", action="store_true", help="Create missing vehicle tables if IAM permits.")
+    parser.add_argument("--create-users-table", action="store_true", help="Create FleetUsers table for user/login sync if IAM permits.")
     args = parser.parse_args()
 
     try:
@@ -852,6 +1030,8 @@ if __name__ == "__main__":
             print(json.dumps(describe_existing_table_schemas(), indent=2))
         elif args.create_tables:
             print(json.dumps(create_tables_if_missing(), indent=2))
+        elif args.create_users_table:
+            print(json.dumps(create_users_table_if_missing(), indent=2))
         else:
             print(json.dumps(check_connection(), indent=2))
     except DynamoDBError as exc:
